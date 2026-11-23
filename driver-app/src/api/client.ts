@@ -28,7 +28,12 @@ import {
  * If backend is not running or unreachable during mobile testing, seamlessly falls back
  * to local mock handling so the app never shows blank screens.
  */
-export const USE_MOCK = false;
+/**
+ * Standalone demo & test mode: defaults to true so mobile app runs with zero latency
+ * and no network timeout warnings when backend is offline.
+ * Set EXPO_PUBLIC_USE_MOCK=false in .env.local to target live FastAPI backend.
+ */
+export const USE_MOCK = process.env.EXPO_PUBLIC_USE_MOCK === "false" ? false : true;
 export const API_BASE = process.env.EXPO_PUBLIC_API_URL || "http://10.0.2.2:8000/api/v1";
 
 export class ApiError extends Error {
