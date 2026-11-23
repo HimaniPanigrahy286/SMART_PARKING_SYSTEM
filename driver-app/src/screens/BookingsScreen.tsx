@@ -244,6 +244,10 @@ export function BookingsScreen(): JSX.Element {
           keyExtractor={(item) => item.id}
           renderItem={renderBooking}
           contentContainerStyle={styles.listContent}
+          initialNumToRender={6}
+          maxToRenderPerBatch={8}
+          windowSize={5}
+          removeClippedSubviews={true}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}

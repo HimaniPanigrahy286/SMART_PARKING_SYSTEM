@@ -69,6 +69,77 @@ const ZoneRow = React.memo(function ZoneRow({ item, onPress }: ZoneRowProps): JS
   );
 });
 
+// Self-contained TimeHeader with isolated timer so clock ticks never re-render the MapView or list
+const TimeHeader = React.memo(function TimeHeader({ locationName }: { locationName: string }): JSX.Element {
+  const [timeStatus, setTimeStatus] = useState(getDayNightStatus());
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setTimeStatus(getDayNightStatus());
+    }, 10000);
+    return () => clearInterval(timer);
+  }, []);
+
+  return (
+    <View style={styles.timeHeader}>
+      <View style={styles.timeHeaderLeft}>
+        <Text style={styles.dayNightIcon}>{timeStatus.icon}</Text>
+        <View>
+          <Text style={styles.greetingText}>
+            {timeStatus.greeting} • {timeStatus.label}
+          </Text>
+          <Text style={styles.locationText}>📍 {locationName}</Text>
+        </View>
+      </View>
+      <View style={styles.timeHeaderRight}>
+        <Text style={styles.clockText}>{timeStatus.timeStr}</Text>
+        <Text style={styles.timezoneBadge}>IST (UTC+05:30)</Text>
+      </View>
+    </View>
+  );
+});
+
+// Memoized ZoneMarker with tracksViewChanges management: turns off bitmap tracking after initial render to eliminate lag
+const ZoneMarker = React.memo(function ZoneMarker({
+  item,
+  onPress,
+}: {
+  item: NearbyZoneOut;
+  onPress: (zoneId: string) => void;
+}): JSX.Element {
+  const [tracksViewChanges, setTracksViewChanges] = useState<boolean>(true);
+
+  useEffect(() => {
+    setTracksViewChanges(true);
+    const t = setTimeout(() => setTracksViewChanges(false), 300);
+    return () => clearTimeout(t);
+  }, [item.available_bays, item.data_state]);
+
+  const markerColor = getMarkerColor(item.data_state, item.available_bays);
+  const label = item.available_bays !== null ? `${item.available_bays}` : "—";
+
+  return (
+    <Marker
+      coordinate={{
+        latitude: item.zone.centroid.lat,
+        longitude: item.zone.centroid.lon,
+      }}
+      tracksViewChanges={tracksViewChanges}
+      title={item.zone.name}
+      description={
+        item.available_bays !== null
+          ? `${item.available_bays} free / ${item.zone.capacity} total bays`
+          : "Live data unavailable"
+      }
+      onCalloutPress={() => onPress(item.zone.id)}
+    >
+      <View style={[styles.customMarker, { backgroundColor: markerColor }]}>
+        <Text style={styles.customMarkerText}>{label}</Text>
+      </View>
+    </Marker>
+  );
+});
+
 export function MapScreen({ navigation }: { navigation: any }): JSX.Element {
   const [userLocation, setUserLocation] = useState<LatLon>(BHUBANESWAR_CENTER);
   const [zones, setZones] = useState<NearbyZoneOut[]>([]);
@@ -77,18 +148,9 @@ export function MapScreen({ navigation }: { navigation: any }): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [streamConnected, setStreamConnected] = useState<boolean>(false);
   const [selectedCategory] = useState<VehicleCategory>("car");
-  const [timeStatus, setTimeStatus] = useState(getDayNightStatus());
   const [locationName, setLocationName] = useState("Bhubaneswar (Central)");
 
   const mapRef = useRef<MapView | null>(null);
-
-  // Live clock tick for accurate day/night and IST timing (every 10 seconds)
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setTimeStatus(getDayNightStatus());
-    }, 10000);
-    return () => clearInterval(timer);
-  }, []);
 
   // 1. Request location on mount with accurate reverse geocoding fallback
   useEffect(() => {
@@ -246,22 +308,8 @@ export function MapScreen({ navigation }: { navigation: any }): JSX.Element {
 
   return (
     <View style={styles.container}>
-      {/* Real-time Day/Night & Location Banner Header */}
-      <View style={styles.timeHeader}>
-        <View style={styles.timeHeaderLeft}>
-          <Text style={styles.dayNightIcon}>{timeStatus.icon}</Text>
-          <View>
-            <Text style={styles.greetingText}>
-              {timeStatus.greeting} • {timeStatus.label}
-            </Text>
-            <Text style={styles.locationText}>📍 {locationName}</Text>
-          </View>
-        </View>
-        <View style={styles.timeHeaderRight}>
-          <Text style={styles.clockText}>{timeStatus.timeStr}</Text>
-          <Text style={styles.timezoneBadge}>IST (UTC+05:30)</Text>
-        </View>
-      </View>
+      {/* Real-time Day/Night & Location Banner Header (Isolated memoized component) */}
+      <TimeHeader locationName={locationName} />
 
       {/* 1. Map Section with Robust Fallback and Dual Tiles */}
       <View style={styles.mapContainer}>
@@ -300,31 +348,10 @@ export function MapScreen({ navigation }: { navigation: any }): JSX.Element {
             pinColor="#3B82F6"
           />
 
-          {/* Zone Markers */}
-          {zones.map((item) => {
-            const markerColor = getMarkerColor(item.data_state, item.available_bays);
-            const label = item.available_bays !== null ? `${item.available_bays}` : "—";
-            return (
-              <Marker
-                key={item.zone.id}
-                coordinate={{
-                  latitude: item.zone.centroid.lat,
-                  longitude: item.zone.centroid.lon,
-                }}
-                title={item.zone.name}
-                description={
-                  item.available_bays !== null
-                    ? `${item.available_bays} free / ${item.zone.capacity} total bays`
-                    : "Live data unavailable"
-                }
-                onCalloutPress={() => openZone(item.zone.id)}
-              >
-                <View style={[styles.customMarker, { backgroundColor: markerColor }]}>
-                  <Text style={styles.customMarkerText}>{label}</Text>
-                </View>
-              </Marker>
-            );
-          })}
+          {/* Optimized Zone Markers with managed tracksViewChanges */}
+          {zones.map((item) => (
+            <ZoneMarker key={item.zone.id} item={item} onPress={openZone} />
+          ))}
         </MapView>
 
         {/* Live SSE Stream Status Overlay */}
@@ -370,6 +397,10 @@ export function MapScreen({ navigation }: { navigation: any }): JSX.Element {
             keyExtractor={(item) => item.zone.id}
             renderItem={renderZoneItem}
             contentContainerStyle={styles.listContent}
+            initialNumToRender={5}
+            maxToRenderPerBatch={6}
+            windowSize={5}
+            removeClippedSubviews={Platform.OS === "android"}
             refreshControl={
               <RefreshControl
                 refreshing={refreshing}

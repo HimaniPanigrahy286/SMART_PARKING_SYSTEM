@@ -18,7 +18,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { api, describeApiError, onAuthLost, refreshTokens, USE_MOCK } from "./src/api/client";
 import { TokenPair, UserOut } from "./src/api/types";
 import { SessionStore } from "./src/auth/SessionStore";
-import { SimulatedProvider, useSimulatedContext } from "./src/components/DataBadge";
+import { SimulatedProvider, useSimulatedValue } from "./src/components/DataBadge";
 import { MapScreen } from "./src/screens/MapScreen";
 import { ZoneDetailScreen } from "./src/screens/ZoneDetailScreen";
 import { InsightsScreen } from "./src/screens/InsightsScreen";
@@ -51,7 +51,7 @@ export const useSession = () => useContext(SessionContext);
 // -------------------------------------------------------------
 
 function SimulatedDataBanner(): JSX.Element | null {
-  const { simulatedCount } = useSimulatedContext();
+  const simulatedCount = useSimulatedValue();
 
   if (simulatedCount <= 0) return null;
 

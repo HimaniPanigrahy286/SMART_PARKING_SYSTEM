@@ -3,17 +3,16 @@ import { StyleSheet, Text, View } from "react-native";
 import { CrowdLevel, DataState, Provenance, Reliability } from "../api/types";
 
 // -------------------------------------------------------------
-// Simulated Data Context: Tracks if any simulated badge is mounted
+// Simulated Data Context: Split into Value & Actions to prevent cascading re-renders
 // -------------------------------------------------------------
 
-interface SimulatedContextType {
-  simulatedCount: number;
+interface SimulatedActionsType {
   incrementSimulated: () => void;
   decrementSimulated: () => void;
 }
 
-export const SimulatedContext = createContext<SimulatedContextType>({
-  simulatedCount: 0,
+export const SimulatedValueContext = createContext<number>(0);
+export const SimulatedActionContext = createContext<SimulatedActionsType>({
   incrementSimulated: () => {},
   decrementSimulated: () => {},
 });
@@ -23,19 +22,29 @@ export const SimulatedProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const incrementSimulated = useCallback(() => setSimulatedCount((c) => c + 1), []);
   const decrementSimulated = useCallback(() => setSimulatedCount((c) => Math.max(0, c - 1)), []);
-  const value = useMemo(
-    () => ({ simulatedCount, incrementSimulated, decrementSimulated }),
-    [simulatedCount, incrementSimulated, decrementSimulated]
+  const actions = useMemo(
+    () => ({ incrementSimulated, decrementSimulated }),
+    [incrementSimulated, decrementSimulated]
   );
 
   return (
-    <SimulatedContext.Provider value={value}>
-      {children}
-    </SimulatedContext.Provider>
+    <SimulatedActionContext.Provider value={actions}>
+      <SimulatedValueContext.Provider value={simulatedCount}>
+        {children}
+      </SimulatedValueContext.Provider>
+    </SimulatedActionContext.Provider>
   );
 };
 
-export const useSimulatedContext = () => useContext(SimulatedContext);
+export const useSimulatedValue = () => useContext(SimulatedValueContext);
+export const useSimulatedActions = () => useContext(SimulatedActionContext);
+
+// Backwards compatibility hook
+export const useSimulatedContext = () => {
+  const simulatedCount = useSimulatedValue();
+  const { incrementSimulated, decrementSimulated } = useSimulatedActions();
+  return { simulatedCount, incrementSimulated, decrementSimulated };
+};
 
 // -------------------------------------------------------------
 // DataBadge Component
@@ -56,14 +65,15 @@ export const DATA_STATE_LABEL: Record<DataState, string> = {
   unknown: "Not Observed",
 };
 
-export const DataBadge: React.FC<DataBadgeProps> = ({
+export const DataBadge: React.FC<DataBadgeProps> = React.memo(({
   dataState,
   provenance,
   reliability,
   observedAt,
   compact = false,
 }) => {
-  const { incrementSimulated, decrementSimulated } = useSimulatedContext();
+  // Use actions only: DataBadge will NEVER re-render when other badges mount/unmount
+  const { incrementSimulated, decrementSimulated } = useSimulatedActions();
 
   // Register with simulated data context
   useEffect(() => {
@@ -159,7 +169,7 @@ export const DataBadge: React.FC<DataBadgeProps> = ({
       )}
     </View>
   );
-};
+});
 
 // -------------------------------------------------------------
 // CrowdChip Component

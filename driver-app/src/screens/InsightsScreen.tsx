@@ -61,48 +61,51 @@ export function InsightsScreen({ navigation }: { navigation: any }): JSX.Element
     void fetchRecommendations();
   }, [fetchRecommendations]);
 
-  const renderItem = ({ item }: { item: RecommendationItem }) => {
-    const hasProb = item.probability !== null;
-    const probPercent = hasProb ? `${Math.round((item.probability as number) * 100)}%` : "N/A";
+  const renderItem = useCallback(
+    ({ item }: { item: RecommendationItem }) => {
+      const hasProb = item.probability !== null;
+      const probPercent = hasProb ? `${Math.round((item.probability as number) * 100)}%` : "N/A";
 
-    return (
-      <TouchableOpacity
-        style={styles.card}
-        activeOpacity={0.7}
-        onPress={() => navigation.navigate("ZoneDetail", { zoneId: item.zone.id })}
-      >
-        <View style={styles.cardTop}>
-          <View style={styles.rankBadge}>
-            <Text style={styles.rankText}>#{item.rank}</Text>
+      return (
+        <TouchableOpacity
+          style={styles.card}
+          activeOpacity={0.7}
+          onPress={() => navigation.navigate("ZoneDetail", { zoneId: item.zone.id })}
+        >
+          <View style={styles.cardTop}>
+            <View style={styles.rankBadge}>
+              <Text style={styles.rankText}>#{item.rank}</Text>
+            </View>
+            <View style={{ flex: 1, marginLeft: 10 }}>
+              <Text style={styles.zoneName}>{item.zone.name}</Text>
+              <Text style={styles.subText}>
+                📍 {item.distance_m !== null ? `${Math.round(item.distance_m)} m` : "Distance unknown"}
+                {item.travel_time_s !== null ? ` • ~${Math.round(item.travel_time_s / 60)} min drive` : ""}
+              </Text>
+              <Text style={styles.subText}>Score {item.score.toFixed(2)}</Text>
+            </View>
+            <View style={styles.probBadge}>
+              <Text style={styles.probText}>{probPercent}</Text>
+              <Text style={styles.probLabel}>{hasProb ? "Chance" : "Estimate unavailable"}</Text>
+            </View>
           </View>
-          <View style={{ flex: 1, marginLeft: 10 }}>
-            <Text style={styles.zoneName}>{item.zone.name}</Text>
-            <Text style={styles.subText}>
-              📍 {item.distance_m !== null ? `${Math.round(item.distance_m)} m` : "Distance unknown"}
-              {item.travel_time_s !== null ? ` • ~${Math.round(item.travel_time_s / 60)} min drive` : ""}
-            </Text>
-            <Text style={styles.subText}>Score {item.score.toFixed(2)}</Text>
-          </View>
-          <View style={styles.probBadge}>
-            <Text style={styles.probText}>{probPercent}</Text>
-            <Text style={styles.probLabel}>{hasProb ? "Chance" : "Estimate unavailable"}</Text>
-          </View>
-        </View>
 
-        <View style={styles.reasonsBox}>
-          {item.reasons.map((r, idx) => (
-            <Text key={idx} style={styles.reasonText}>
-              ✓ {r}
-            </Text>
-          ))}
-        </View>
+          <View style={styles.reasonsBox}>
+            {item.reasons.map((r, idx) => (
+              <Text key={idx} style={styles.reasonText}>
+                ✓ {r}
+              </Text>
+            ))}
+          </View>
 
-        <View style={styles.cardBottom}>
-          <DataBadge provenance="forecast" compact />
-        </View>
-      </TouchableOpacity>
-    );
-  };
+          <View style={styles.cardBottom}>
+            <DataBadge provenance="forecast" compact />
+          </View>
+        </TouchableOpacity>
+      );
+    },
+    [navigation]
+  );
 
   return (
     <View style={styles.container}>

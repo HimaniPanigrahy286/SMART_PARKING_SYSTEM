@@ -29,7 +29,7 @@ import {
  * to local mock handling so the app never shows blank screens.
  */
 export const USE_MOCK = false;
-export const API_BASE = "http://10.0.2.2:8000/api/v1"; // Standard Android emulator localhost; replace with device IP in production
+export const API_BASE = process.env.EXPO_PUBLIC_API_URL || "http://10.0.2.2:8000/api/v1";
 
 export class ApiError extends Error {
   status: number;
@@ -200,8 +200,17 @@ interface RequestInitOptions {
 /**
  * Main typed REST API client
  */
+// Circuit-breaker for snappy offline UX: if live backend is unreachable, route to mock immediately for 10s
+let lastBackendFailureTime = 0;
+const CIRCUIT_BREAKER_COOLDOWN_MS = 10000;
+
 export async function api<T>(path: string, options: RequestInitOptions = {}): Promise<T> {
   if (USE_MOCK) {
+    return handleMockRequest<T>(path, options);
+  }
+
+  // If backend was recently unreachable, fast-fail to mock router to prevent 10-30s TCP hangs
+  if (Date.now() - lastBackendFailureTime < CIRCUIT_BREAKER_COOLDOWN_MS) {
     return handleMockRequest<T>(path, options);
   }
 
@@ -235,15 +244,23 @@ export async function api<T>(path: string, options: RequestInitOptions = {}): Pr
   const url = `${API_BASE}${path}${queryString}`;
 
   let res: Response;
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 2500) : null;
+
   try {
     res = await fetch(url, {
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: controller?.signal,
     });
+    if (timeoutId) clearTimeout(timeoutId);
+    lastBackendFailureTime = 0; // Backend is healthy
   } catch (networkErr) {
+    if (timeoutId) clearTimeout(timeoutId);
+    lastBackendFailureTime = Date.now();
     // If backend is offline or unreachable in local mobile sandbox, fallback to mock router gracefully
-    console.warn(`[API] Network request to ${url} failed, falling back to mock:`, networkErr);
+    console.warn(`[API] Network request to ${url} failed or timed out, falling back to mock:`, networkErr);
     return handleMockRequest<T>(path, options);
   }
 
