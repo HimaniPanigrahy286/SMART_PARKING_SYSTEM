@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: parksmart
+          POSTGRES_PASSWORD: CHANGE_ME
+          POSTGRES_DB: parksmart
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install -e backend[dev]
+
+      - name: Lint with ruff
+        run: |
+          ruff check backend edge simulator forecast_worker
+
+      - name: Verify .env.example and Settings parity
+        run: |
+          python -c '
+          import re, sys
+          from backend.app.config import Settings
+
+          with open(".env.example", "r") as f:
+              env_keys = set(re.findall(r"^[A-Z0-9_]+(?=\=)", f.read(), re.M))
+
+          settings_keys = set(Settings.model_fields.keys())
+
+          diff_missing_in_settings = env_keys - settings_keys
+          diff_missing_in_env = settings_keys - env_keys
+
+          if diff_missing_in_settings or diff_missing_in_env:
+              if diff_missing_in_settings:
+                  print("Keys in .env.example missing from Settings:", diff_missing_in_settings)
+              if diff_missing_in_env:
+                  print("Keys in Settings missing from .env.example:", diff_missing_in_env)
+              sys.exit(1)
+          print("Parity check passed.")
+          '
+
+      - name: Run Alembic migrations
+        run: |
+          alembic upgrade head
+        env:
+          DATABASE_URL: postgresql+asyncpg://parksmart:CHANGE_ME@localhost:5432/parksmart
+
+      - name: Run Unit and Integration tests
+        run: |
+          pytest backend/tests/unit backend/tests/integration
+        env:
+          DATABASE_URL: postgresql+asyncpg://parksmart:CHANGE_ME@localhost:5432/parksmart
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: |
+          npm ci
+
+      - name: Lint web
+        run: |
+          npm run lint
+
+      - name: Typecheck web
+        run: |
+          npm run typecheck
+
+      - name: Build web
+        run: |
+          npm run build
