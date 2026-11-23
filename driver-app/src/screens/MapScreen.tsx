@@ -15,8 +15,9 @@ import { useFocusEffect } from "@react-navigation/native";
 import { api, describeApiError, openStream } from "../api/client";
 import { DataState, LatLon, LiveEvent, NearbyZoneOut, VehicleCategory, ZoneLiveOut } from "../api/types";
 import { DataBadge } from "../components/DataBadge";
+import { getDayNightStatus } from "../utils/time";
 
-// Default coordinate: Bhubaneswar City Center (Odisha)
+// Default coordinate: Bhubaneswar City Center (Master Canteen / Station Square, Odisha)
 const BHUBANESWAR_CENTER: LatLon = {
   lat: 20.2961,
   lon: 85.8245,
@@ -76,21 +77,63 @@ export function MapScreen({ navigation }: { navigation: any }): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [streamConnected, setStreamConnected] = useState<boolean>(false);
   const [selectedCategory] = useState<VehicleCategory>("car");
+  const [timeStatus, setTimeStatus] = useState(getDayNightStatus());
+  const [locationName, setLocationName] = useState("Bhubaneswar (Central)");
 
-  // 1. Request location on mount
+  const mapRef = useRef<MapView | null>(null);
+
+  // Live clock tick for accurate day/night and IST timing (every 10 seconds)
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setTimeStatus(getDayNightStatus());
+    }, 10000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // 1. Request location on mount with accurate reverse geocoding fallback
   useEffect(() => {
     (async () => {
       try {
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status === "granted") {
-          const loc = await Location.getCurrentPositionAsync({});
-          setUserLocation({
+          const loc = await Location.getCurrentPositionAsync({
+            accuracy: Location.Accuracy.Balanced,
+          });
+          const coords: LatLon = {
             lat: loc.coords.latitude,
             lon: loc.coords.longitude,
-          });
+          };
+          setUserLocation(coords);
+
+          // Animate map smoothly to accurate location
+          mapRef.current?.animateToRegion(
+            {
+              latitude: coords.lat,
+              longitude: coords.lon,
+              latitudeDelta: 0.05,
+              longitudeDelta: 0.05,
+            },
+            1000
+          );
+
+          // Resolve friendly area name if available
+          try {
+            const places = await Location.reverseGeocodeAsync({
+              latitude: coords.lat,
+              longitude: coords.lon,
+            });
+            if (places && places[0]) {
+              const p = places[0];
+              const name = p.district || p.subregion || p.city || p.name || "Bhubaneswar";
+              setLocationName(`${name}, Odisha`);
+            }
+          } catch {
+            setLocationName("Bhubaneswar, Odisha");
+          }
         }
       } catch {
-        // Fall back to default Bhubaneswar center on permission denied or error
+        // Keep Bhubaneswar center on denied or simulated environment
+        setLocationName("Bhubaneswar Central, Odisha");
       }
     })();
   }, []);
@@ -135,7 +178,7 @@ export function MapScreen({ navigation }: { navigation: any }): JSX.Element {
 
   // 3. In-place patch of one zone from /zones/{id}/live (no spinner, no list reload)
   const patchZoneLive = useCallback(async (zoneId: string) => {
-    if (inflightZones.current.has(zoneId)) return; // coalesce bay_changed + zone_summary bursts
+    if (inflightZones.current.has(zoneId)) return;
     inflightZones.current.add(zoneId);
     try {
       const live = await api<ZoneLiveOut>(`/zones/${zoneId}/live`);
@@ -188,25 +231,62 @@ export function MapScreen({ navigation }: { navigation: any }): JSX.Element {
     [openZone]
   );
 
+  // Recenter map on user coordinate
+  const recenterMap = () => {
+    mapRef.current?.animateToRegion(
+      {
+        latitude: userLocation.lat,
+        longitude: userLocation.lon,
+        latitudeDelta: 0.05,
+        longitudeDelta: 0.05,
+      },
+      600
+    );
+  };
+
   return (
     <View style={styles.container}>
-      {/* 1. OSM Map Section */}
+      {/* Real-time Day/Night & Location Banner Header */}
+      <View style={styles.timeHeader}>
+        <View style={styles.timeHeaderLeft}>
+          <Text style={styles.dayNightIcon}>{timeStatus.icon}</Text>
+          <View>
+            <Text style={styles.greetingText}>
+              {timeStatus.greeting} • {timeStatus.label}
+            </Text>
+            <Text style={styles.locationText}>📍 {locationName}</Text>
+          </View>
+        </View>
+        <View style={styles.timeHeaderRight}>
+          <Text style={styles.clockText}>{timeStatus.timeStr}</Text>
+          <Text style={styles.timezoneBadge}>IST (UTC+05:30)</Text>
+        </View>
+      </View>
+
+      {/* 1. Map Section with Robust Fallback and Dual Tiles */}
       <View style={styles.mapContainer}>
         <MapView
+          ref={mapRef}
           style={styles.map}
-          mapType="none"
+          /* Standard mapType allows native Google/Apple vector tiles when UrlTile is loading */
+          mapType={Platform.OS === "android" ? "standard" : "standard"}
+          showsUserLocation={true}
+          showsMyLocationButton={false}
+          showsCompass={true}
           initialRegion={{
             latitude: userLocation.lat,
             longitude: userLocation.lon,
-            latitudeDelta: 0.08,
-            longitudeDelta: 0.08,
+            latitudeDelta: 0.06,
+            longitudeDelta: 0.06,
           }}
         >
-          {/* OpenStreetMap Raster Tile Layer */}
+          {/* OpenStreetMap Raster Tile Layer for open cartography */}
           <UrlTile
             urlTemplate="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
             maximumZ={19}
             flipY={false}
+            shouldReplaceMapContent={false}
+            tileSize={256}
           />
 
           {/* User Location Marker */}
@@ -215,7 +295,8 @@ export function MapScreen({ navigation }: { navigation: any }): JSX.Element {
               latitude: userLocation.lat,
               longitude: userLocation.lon,
             }}
-            title="My Location"
+            title="My Current Location"
+            description={locationName}
             pinColor="#3B82F6"
           />
 
@@ -233,7 +314,7 @@ export function MapScreen({ navigation }: { navigation: any }): JSX.Element {
                 title={item.zone.name}
                 description={
                   item.available_bays !== null
-                    ? `${item.available_bays} available / ${item.zone.capacity} total`
+                    ? `${item.available_bays} free / ${item.zone.capacity} total bays`
                     : "Live data unavailable"
                 }
                 onCalloutPress={() => openZone(item.zone.id)}
@@ -248,20 +329,20 @@ export function MapScreen({ navigation }: { navigation: any }): JSX.Element {
 
         {/* Live SSE Stream Status Overlay */}
         <View style={styles.streamStatusBadge}>
-          <View
-            style={[
-              styles.pulseDot,
-              { backgroundColor: streamConnected ? "#22C55E" : "#EAB308" },
-            ]}
-          />
+          <View style={[styles.pulseDot, { backgroundColor: streamConnected ? "#22C55E" : "#EAB308" }]} />
           <Text style={styles.streamStatusText}>
-            {streamConnected ? "Live SSE Stream" : "Connecting Stream..."}
+            {streamConnected ? "Live SSE Stream Active" : "Connecting Live Feed..."}
           </Text>
         </View>
 
+        {/* Recenter Button */}
+        <TouchableOpacity style={styles.recenterButton} onPress={recenterMap} activeOpacity={0.8}>
+          <Text style={styles.recenterButtonText}>🎯</Text>
+        </TouchableOpacity>
+
         {/* Map Attribution */}
         <View style={styles.attributionBadge}>
-          <Text style={styles.attributionText}>© OpenStreetMap contributors</Text>
+          <Text style={styles.attributionText}>© OpenStreetMap • ParkSMART</Text>
         </View>
       </View>
 
@@ -294,7 +375,7 @@ export function MapScreen({ navigation }: { navigation: any }): JSX.Element {
                 refreshing={refreshing}
                 onRefresh={() => {
                   setRefreshing(true);
-                  fetchNearbyZones();
+                  void fetchNearbyZones();
                 }}
                 tintColor="#0284C7"
               />
@@ -315,6 +396,50 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#0F172A",
+  },
+  timeHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    backgroundColor: "#1E293B",
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: "#334155",
+  },
+  timeHeaderLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    flex: 1,
+  },
+  dayNightIcon: {
+    fontSize: 22,
+  },
+  greetingText: {
+    color: "#F8FAFC",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  locationText: {
+    color: "#38BDF8",
+    fontSize: 11,
+    fontWeight: "600",
+    marginTop: 1,
+  },
+  timeHeaderRight: {
+    alignItems: "flex-end",
+  },
+  clockText: {
+    color: "#F8FAFC",
+    fontSize: 13,
+    fontWeight: "800",
+    fontVariant: ["tabular-nums"],
+  },
+  timezoneBadge: {
+    color: "#94A3B8",
+    fontSize: 9,
+    fontWeight: "600",
   },
   mapContainer: {
     height: "44%",
@@ -345,11 +470,11 @@ const styles = StyleSheet.create({
   },
   streamStatusBadge: {
     position: "absolute",
-    top: Platform.OS === "ios" ? 44 : 12,
-    left: 12,
+    top: 10,
+    left: 10,
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "rgba(15, 23, 42, 0.85)",
+    backgroundColor: "rgba(15, 23, 42, 0.88)",
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 16,
@@ -367,24 +492,41 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "600",
   },
+  recenterButton: {
+    position: "absolute",
+    top: 10,
+    right: 10,
+    backgroundColor: "#1E293B",
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#475569",
+    elevation: 3,
+  },
+  recenterButtonText: {
+    fontSize: 16,
+  },
   attributionBadge: {
     position: "absolute",
     bottom: 6,
     right: 8,
-    backgroundColor: "rgba(255, 255, 255, 0.8)",
+    backgroundColor: "rgba(15, 23, 42, 0.75)",
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
   },
   attributionText: {
     fontSize: 9,
-    color: "#334155",
+    color: "#94A3B8",
   },
   listContainer: {
     flex: 1,
     backgroundColor: "#0F172A",
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
     paddingTop: 12,
   },
   listHeaderRow: {
