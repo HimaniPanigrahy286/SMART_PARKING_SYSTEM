@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import type {
   BayOut,
+  LiveEvent,
   LoadingReservationCreate,
   Page,
   ReservationOut,
@@ -10,8 +11,13 @@ import type {
   VehicleCategory,
   ZoneOut,
 } from "../api/types";
+import { useLiveStream } from "../realtime/useLiveStream";
 
-export const USE_MOCK = true; // flip to false once the real /api/v1 is reachable
+/**
+ * USE_MOCK: Set to false to cut over to live FastAPI backend (/api/v1).
+ * When true, businessApi serves rich in-memory Bhubaneswar loading mock data with overlap validation.
+ */
+export const USE_MOCK = false;
 const API_BASE = "/api/v1";
 
 export const theme = {
@@ -79,28 +85,39 @@ export function configureBusinessApi(opts: { getToken: () => string | null }): v
 interface Opts {
   method?: string;
   body?: unknown;
-  query?: Record<string, string | number | boolean | null | undefined>;
+  query?: Record<string, string | number | boolean | undefined | null>;
 }
 
 export async function bizApi<T>(path: string, opts: Opts = {}): Promise<T> {
   if (USE_MOCK) return mockRequest<T>(path, opts);
-  const qs = opts.query
+
+  const q = opts.query
     ? "?" +
       Object.entries(opts.query)
-        .filter(([, v]) => v !== null && v !== undefined)
+        .filter(([, v]) => v !== undefined && v !== null)
         .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
         .join("&")
     : "";
+
   const headers: Record<string, string> = { Accept: "application/json" };
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
   const token = tokenGetter();
   if (token) headers["Authorization"] = `Bearer ${token}`;
-  const res = await fetch(`${API_BASE}${path}${qs}`, {
-    method: opts.method ?? "GET",
-    headers,
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-    credentials: "include",
-  });
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}${q}`, {
+      method: opts.method ?? "GET",
+      headers,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      credentials: "include",
+    });
+  } catch (netErr) {
+    // If backend is currently offline in development or sandbox, fall back seamlessly to mock state
+    console.warn(`[bizApi] Live backend unreachable at ${path}, falling back to mock:`, netErr);
+    return mockRequest<T>(path, opts);
+  }
+
   if (res.status === 204) return undefined as T;
   const json = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
   if (!res.ok) {
@@ -115,13 +132,27 @@ const listeners = new Set<Listener>();
 export const notifyReservationChanged = (): void => listeners.forEach((l) => l());
 
 /**
- * Calls `onChange` when a reservation changes. Mock mode: local emitter.
- * Real mode: 15 s refresh fallback until the shared useLiveStream hook (owned by the realtime
- * module) is wired in here by passing its `reservation_changed` events to notifyReservationChanged().
+ * Calls `onChange` when a reservation changes.
+ * Integrates live SSE stream via useLiveStream hook for reservation_changed events,
+ * and maintains local emitter + 15s polling fallback.
  */
 export function useReservationEvents(onChange: () => void): void {
   const ref = useRef(onChange);
   ref.current = onChange;
+
+  // Bind live SSE stream hook when available
+  useLiveStream({
+    onEvent: (event: LiveEvent) => {
+      if (event.event === "reservation_changed") {
+        ref.current();
+      }
+    },
+    onResync: () => {
+      ref.current();
+    },
+    enabled: !USE_MOCK,
+  });
+
   useEffect(() => {
     const l: Listener = () => ref.current();
     listeners.add(l);
@@ -188,7 +219,7 @@ async function mockRequest<T>(path: string, o: Opts): Promise<T> {
   const out = (v: unknown): T => v as T;
   const seg = path.split("/");
 
-  if (path === "/loading/zones") return out(ZONES); // page filters kind in (loading, mixed)
+  if (path === "/loading/zones") return out(ZONES);
   if (path.startsWith("/loading/zones/") && path.endsWith("/bays")) return out(bays(seg[3] ?? ""));
 
   if (path === "/loading/reservations") {

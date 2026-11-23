@@ -1,3 +1,6 @@
+﻿// ParkSMART Shared API Type Contracts
+// Strict TypeScript types mirroring backend schemas (Files 42-50, router sections, and spec Section 167)
+
 export type Uuid = string;
 export type IsoUtc = string;
 
@@ -16,9 +19,16 @@ export type ReservationStatus =
   | "cancelled"
   | "no_show"
   | "expired";
-export type Role = "driver" | "business_operator" | "municipal_admin" | "field_operator" | "system_admin";
+export type Role =
+  | "driver"
+  | "business_operator"
+  | "municipal_admin"
+  | "field_operator"
+  | "system_admin";
 export type BayType = "regular" | "loading";
 export type VehicleCategory = "two_wheeler" | "car" | "van" | "truck" | "bus";
+
+// --- Common Models (Section 42) ---
 
 export interface LatLon {
   lat: number;
@@ -35,8 +45,41 @@ export interface Page<T> {
 export interface ApiErrorBody {
   code: string;
   message: string;
-  details: Record<string, any> | null;
+  details: unknown | null;
   request_id: string;
+}
+
+export interface ErrorEnvelope {
+  error: ApiErrorBody;
+}
+
+export interface ProvenanceTag {
+  provenance: Provenance;
+}
+
+// --- Auth Models (Section 43) ---
+
+export interface RegisterRequest {
+  email: string;
+  password: string;
+  full_name: string;
+  role?: Role;
+  business_name?: string | null;
+}
+
+export type RegisterBody = RegisterRequest;
+
+export interface LoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface RefreshRequest {
+  refresh_token: string;
+}
+
+export interface LogoutRequest {
+  refresh_token: string;
 }
 
 export interface TokenPair {
@@ -51,10 +94,31 @@ export interface UserOut {
   email: string;
   full_name: string;
   phone: string | null;
-  status: "pending" | "approved" | "suspended";
+  status: "pending" | "approved" | "suspended" | string;
   roles: Role[];
   created_at: IsoUtc;
 }
+
+export interface UserUpdate {
+  full_name?: string | null;
+  phone?: string | null;
+}
+
+export interface PasswordChange {
+  current_password: string;
+  new_password: string;
+}
+
+export interface PasswordResetRequest {
+  email: string;
+}
+
+export interface PasswordResetConfirm {
+  token: string;
+  new_password: string;
+}
+
+// --- Parking Models (Section 44) ---
 
 export interface ZoneOut {
   id: Uuid;
@@ -62,27 +126,11 @@ export interface ZoneOut {
   name: string;
   kind: "parking" | "loading" | "mixed";
   centroid: LatLon;
-  operating_schedule: Record<string, string[][]> | null;
+  operating_schedule: Record<string, [string, string][]> | null;
   crowd_thresholds_configured: boolean;
   reservations_enabled: boolean;
   capacity: number;
   is_active: boolean;
-}
-
-export interface ZoneLiveOut {
-  zone_id: Uuid;
-  available_bays: number | null;
-  occupied_bays: number | null;
-  unknown_bays: number;
-  data_state: DataState;
-  observed_at: IsoUtc | null;
-  provenance: Provenance;
-}
-
-export interface FeeOut {
-  rate_per_hour: number | string;
-  currency: string;
-  bay_type: BayType;
 }
 
 export interface FacilityOut {
@@ -96,6 +144,12 @@ export interface FacilityOut {
   fee: FeeOut | null;
 }
 
+export interface FeeOut {
+  rate_per_hour: number | string;
+  currency: string;
+  bay_type: BayType;
+}
+
 export interface BayOut {
   id: Uuid;
   facility_id: Uuid;
@@ -103,7 +157,7 @@ export interface BayOut {
   bay_type: BayType;
   location: LatLon;
   permitted_vehicle_categories: VehicleCategory[];
-  restrictions: Record<string, any> | null;
+  restrictions: Record<string, unknown> | null;
   out_of_service: boolean;
 }
 
@@ -121,6 +175,15 @@ export interface BayWithStatus {
   status: BayStatusOut;
 }
 
+export interface NearbyQuery {
+  lat: number;
+  lon: number;
+  radius_m: number;
+  vehicle_category?: VehicleCategory | null;
+  only_available?: boolean;
+  limit?: number;
+}
+
 export interface NearbyZoneOut {
   zone: ZoneOut;
   distance_m: number;
@@ -130,6 +193,207 @@ export interface NearbyZoneOut {
   data_state: DataState;
   observed_at: IsoUtc | null;
   provenance: Provenance;
+}
+
+export interface ZoneLiveOut {
+  zone_id: Uuid;
+  available_bays: number | null;
+  occupied_bays: number | null;
+  unknown_bays: number;
+  data_state: DataState;
+  observed_at: IsoUtc | null;
+  provenance: Provenance;
+}
+
+// --- Reservation Models (Section 45) ---
+
+export interface DeliveryInfo {
+  description?: string | null;
+  expected_arrival?: IsoUtc | null;
+  goods_type?: string | null;
+}
+
+export interface ParkingReservationCreate {
+  facility_id: Uuid;
+  start: IsoUtc;
+  end: IsoUtc;
+  vehicle_category: VehicleCategory;
+  vehicle_id?: Uuid | null;
+}
+
+export interface LoadingReservationCreate {
+  zone_id: Uuid;
+  bay_id?: Uuid | null;
+  start: IsoUtc;
+  end: IsoUtc;
+  vehicle_category: VehicleCategory;
+  vehicle_id?: Uuid | null;
+  delivery_info: DeliveryInfo;
+}
+
+export interface ReservationOut {
+  id: Uuid;
+  reference: string;
+  kind: "parking" | "loading";
+  bay_id: Uuid;
+  status: ReservationStatus;
+  start: IsoUtc;
+  end: IsoUtc;
+  vehicle_category: VehicleCategory;
+  business_id: Uuid | null;
+  delivery_info: DeliveryInfo | null;
+  created_at: IsoUtc;
+  updated_at: IsoUtc;
+  checked_in_at: IsoUtc | null;
+  started_at: IsoUtc | null;
+  completed_at: IsoUtc | null;
+  cancelled_at: IsoUtc | null;
+}
+
+export interface ReservationReschedule {
+  start: IsoUtc;
+  end: IsoUtc;
+}
+
+export interface StatusUpdate {
+  to_status: ReservationStatus;
+  reason?: string | null;
+}
+
+export interface SlotQuery {
+  zone_id: Uuid;
+  date: string;
+  vehicle_category: VehicleCategory;
+  duration_min: number;
+}
+
+export interface SlotOut {
+  bay_id: Uuid;
+  start: IsoUtc;
+  end: IsoUtc;
+}
+
+export interface StatusHistoryOut {
+  from_status: string | null;
+  to_status: string;
+  changed_by: Uuid | null;
+  reason: string | null;
+  changed_at: IsoUtc;
+}
+
+// --- Device Models (Section 46) ---
+
+export interface CameraConfig {
+  interval_s: number;
+  conf_threshold: number;
+  area_m2: number | null;
+}
+
+export interface CameraCreate {
+  zone_id: Uuid;
+  name: string;
+  config: CameraConfig;
+}
+
+export interface CameraOut {
+  id: Uuid;
+  zone_id: Uuid;
+  name: string;
+  status: "provisioned" | "online" | "degraded" | "offline" | "maintenance";
+  last_seen_at: IsoUtc | null;
+  config: CameraConfig;
+  is_active: boolean;
+}
+
+export interface CameraCreated {
+  camera: CameraOut;
+  device_secret: string;
+}
+
+export interface MappingCreate {
+  bay_id: Uuid;
+  roi_polygon: [number, number][];
+}
+
+export interface MappingOut {
+  id: Uuid;
+  camera_id: Uuid;
+  bay_id: Uuid;
+  roi_polygon: [number, number][];
+}
+
+export interface HealthMessage {
+  schema_version: 1;
+  msg_id: Uuid;
+  ts: IsoUtc;
+  camera_id: Uuid;
+  state: "online" | "degraded" | "offline";
+  fps: number | null;
+  errors: string[];
+  model_version: string | null;
+  uptime_s: number | null;
+}
+
+export interface DeviceHealthOut {
+  camera_id: Uuid;
+  state: "online" | "degraded" | "offline" | "maintenance";
+  observed_at: IsoUtc;
+  detail: Record<string, unknown> | null;
+}
+
+export interface MaintenanceEventOut {
+  id: Uuid;
+  camera_id: Uuid | null;
+  zone_id: Uuid | null;
+  kind: "camera_down" | "stale_data" | "repair" | "calibration" | "other" | string;
+  description: string;
+  opened_by: Uuid | null;
+  resolved_by: Uuid | null;
+  opened_at: IsoUtc;
+  resolved_at: IsoUtc | null;
+}
+
+// --- Occupancy Models (Section 47) ---
+
+export interface BayReading {
+  bay_id: Uuid;
+  state: Occupancy;
+  confidence: number;
+}
+
+export interface OccupancyMessage {
+  schema_version: 1;
+  msg_id: Uuid;
+  ts: IsoUtc;
+  camera_id: Uuid;
+  bays: BayReading[];
+}
+
+export interface OccupancyHistoryItem {
+  bay_id: Uuid;
+  state: "occupied" | "free";
+  from_ts: IsoUtc;
+  to_ts: IsoUtc | null;
+}
+
+export interface BayHistoryOut {
+  items: OccupancyHistoryItem[];
+  provenance: Provenance;
+}
+
+// --- Crowd Models (Section 48) ---
+
+export interface CrowdMessage {
+  schema_version: 1;
+  msg_id: Uuid;
+  ts: IsoUtc;
+  camera_id: Uuid;
+  interval_s: number;
+  vehicle_count: number;
+  vehicle_by_category: Record<VehicleCategory, number>;
+  pedestrian_count: number;
+  density_per_m2: number | null;
+  quality: "ok" | "degraded" | "suspect";
 }
 
 export interface CrowdCurrentOut {
@@ -177,6 +441,8 @@ export interface PeakHoursOut {
   provenance: Provenance;
 }
 
+// --- Forecast & Availability Models (Section 49) ---
+
 export interface ForecastPoint {
   target_ts: IsoUtc;
   mean: number;
@@ -195,6 +461,13 @@ export interface ForecastOut {
   interval_level: number | null;
   points: ForecastPoint[];
   provenance: Provenance;
+}
+
+export interface AvailabilityRequest {
+  zone_id: Uuid;
+  arrival_time?: IsoUtc | null;
+  origin?: LatLon | null;
+  use_travel_time?: boolean;
 }
 
 export interface AvailabilityOut {
@@ -217,11 +490,14 @@ export interface AvailabilityOut {
   provenance: Provenance;
 }
 
-export interface TimeWindow {
-  start: IsoUtc;
-  end: IsoUtc;
-  probability: number | null;
-  crowd_level: CrowdLevel;
+export interface CompareRequest {
+  zone_ids: Uuid[];
+  arrival_time?: IsoUtc | null;
+  origin?: LatLon | null;
+}
+
+export interface CompareOut {
+  items: AvailabilityOut[];
 }
 
 export interface RecommendationItem {
@@ -234,6 +510,13 @@ export interface RecommendationItem {
   reasons: string[];
 }
 
+export interface TimeWindow {
+  start: IsoUtc;
+  end: IsoUtc;
+  probability: number | null;
+  crowd_level: CrowdLevel;
+}
+
 export interface RecommendationOut {
   origin: LatLon;
   arrival_time: IsoUtc;
@@ -242,60 +525,239 @@ export interface RecommendationOut {
   status: PredictionStatus;
 }
 
-export interface DeliveryInfo {
-  description?: string | null;
-  expected_arrival?: IsoUtc | null;
-  goods_type?: string | null;
+// --- Admin Models (Section 50) ---
+
+export interface ThresholdSet {
+  moderate: number;
+  high: number;
+  very_high: number;
 }
 
-export interface ReservationOut {
-  id: Uuid;
-  reference: string;
-  kind: "parking" | "loading";
-  bay_id: Uuid;
-  status: ReservationStatus;
-  start: IsoUtc;
-  end: IsoUtc;
-  vehicle_category: VehicleCategory;
-  business_id: Uuid | null;
-  delivery_info: DeliveryInfo | null;
-  created_at: IsoUtc;
-  updated_at: IsoUtc;
-  checked_in_at: IsoUtc | null;
-  started_at: IsoUtc | null;
-  completed_at: IsoUtc | null;
-  cancelled_at: IsoUtc | null;
+export interface CrowdThresholds {
+  occupancy_pct: ThresholdSet;
+  pedestrians: ThresholdSet;
 }
 
-export interface ParkingReservationCreate {
-  facility_id: Uuid;
-  start: IsoUtc;
-  end: IsoUtc;
-  vehicle_category: VehicleCategory;
-  vehicle_id?: Uuid | null;
+export interface ReservationRules {
+  grace_min: number;
+  pending_ttl_min: number;
+  cancel_cutoff_min: number;
+  overstay_grace_min: number;
 }
 
-export interface LoadingReservationCreate {
+export interface ZoneUpsert {
+  city_id: Uuid;
+  name: string;
+  kind: "parking" | "loading" | "mixed";
+  centroid: LatLon;
+  boundary?: LatLon[] | null;
+  operating_schedule?: Record<string, [string, string][]> | null;
+  crowd_thresholds?: CrowdThresholds | null;
+  reservation_rules?: ReservationRules | null;
+  is_active?: boolean;
+}
+
+export interface FacilityUpsert {
   zone_id: Uuid;
-  bay_id?: Uuid | null;
-  start: IsoUtc;
-  end: IsoUtc;
-  vehicle_category: VehicleCategory;
-  vehicle_id?: Uuid | null;
-  delivery_info: DeliveryInfo;
+  name: string;
+  kind: "facility" | "roadside";
+  location: LatLon;
+  supports_reservation: boolean;
+  address?: string | null;
 }
 
-export interface SlotOut {
-  bay_id: Uuid;
-  start: IsoUtc;
-  end: IsoUtc;
+export interface BayUpsert {
+  facility_id: Uuid;
+  code: string;
+  bay_type: BayType;
+  location: LatLon;
+  permitted_vehicle_categories: VehicleCategory[];
+  operating_schedule?: Record<string, [string, string][]> | null;
+  restrictions?: Record<string, unknown> | null;
+  out_of_service?: boolean;
 }
+
+export interface FeeUpsert {
+  facility_id: Uuid;
+  bay_type: BayType;
+  rate_per_hour: number | string;
+  currency?: string;
+  effective_from: IsoUtc;
+  effective_to?: IsoUtc | null;
+}
+
+export interface UserApproval {
+  status: "approved" | "suspended";
+}
+
+export interface RoleGrant {
+  role: Role;
+}
+
+export interface AuditOut {
+  id: number;
+  actor_user_id: Uuid | null;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  request_id: string | null;
+  created_at: IsoUtc;
+}
+
+export interface ModelVersionOut {
+  id: Uuid;
+  name: string;
+  version: string;
+  target: string;
+  kind: string;
+  trained_on: string;
+  trained_at: IsoUtc | null;
+  status: string;
+  metrics: Record<string, unknown>;
+  params: Record<string, unknown>;
+}
+
+export interface ModelPromote {
+  model_version_id: Uuid;
+}
+
+export interface ManualOccupancyOverride {
+  bay_id: Uuid;
+  state: Occupancy;
+  reason: string;
+}
+
+export interface BusinessAdminOut {
+  id: Uuid;
+  name: string;
+  registration_no: string | null;
+  status: "pending" | "approved" | "suspended" | string;
+  owner_email: string | null;
+  created_at: IsoUtc;
+}
+
+// --- Notifications (Section 119) ---
+
+export interface NotificationOut {
+  id: Uuid;
+  kind: string;
+  title: string;
+  body: string;
+  payload: Record<string, unknown>;
+  read_at: IsoUtc | null;
+  created_at: IsoUtc;
+}
+
+// --- Businesses (Section 61) ---
+
+export interface BusinessOut {
+  id: Uuid;
+  name: string;
+  registration_no: string | null;
+  status: string;
+  member_role: "owner" | "staff" | null;
+  created_at: IsoUtc;
+}
+
+export interface BusinessUpdate {
+  name?: string | null;
+  registration_no?: string | null;
+}
+
+export interface MemberAdd {
+  user_email: string;
+  member_role: "owner" | "staff";
+}
+
+export interface MemberOut {
+  user_id: Uuid;
+  email: string;
+  full_name: string;
+  member_role: "owner" | "staff";
+}
+
+export interface MemberRoleChange {
+  member_role: "owner" | "staff";
+}
+
+export interface VehicleCreate {
+  plate: string;
+  category: VehicleCategory;
+}
+
+export interface VehicleOut {
+  id: Uuid;
+  business_id: Uuid;
+  plate: string;
+  category: VehicleCategory;
+}
+
+// --- Ingest (Section 77) ---
+
+export interface IngestAck {
+  accepted: boolean;
+  duplicate: boolean;
+  applied_bays: number | null;
+}
+
+// --- Reports (Section 128 / Change 2) ---
+/**
+ * Note: The real JSON shape of reports is not confirmed yet.
+ */
+export interface ReportTable {
+  columns: string[];
+  rows: unknown[][];
+  notes: string[];
+  provenance: Provenance;
+}
+
+// --- SSE Realtime LiveEvent Union (Section 167) ---
 
 export type LiveEvent =
-  | { event: "bay_changed"; data: { bay_id: Uuid; zone_id: Uuid; occupancy: Occupancy; observed_at: IsoUtc } }
-  | { event: "zone_summary" | "crowd_changed" | "forecast_updated"; data: { zone_id: Uuid } }
-  | { event: "device_health"; data: { camera_id: Uuid; state: string } }
-  | { event: "maintenance_changed"; data: { camera_id: Uuid } }
-  | { event: "reservation_changed"; data: { reservation_id: Uuid; kind: "parking" | "loading" } }
-  | { event: "notification"; data: { id: Uuid } }
-  | { event: "auth_expired" | "resync"; data: Record<string, never> };
+  | {
+      event: "bay_changed";
+      data: {
+        bay_id: Uuid;
+        zone_id: Uuid;
+        occupancy: Occupancy;
+        observed_at: IsoUtc | null;
+      };
+    }
+  | {
+      event: "zone_summary" | "crowd_changed" | "forecast_updated";
+      data: {
+        zone_id: Uuid;
+      };
+    }
+  | {
+      event: "device_health";
+      data: {
+        camera_id: Uuid;
+        state: "online" | "degraded" | "offline" | "maintenance";
+      };
+    }
+  | {
+      event: "maintenance_changed";
+      data: {
+        camera_id: Uuid;
+      };
+    }
+  | {
+      event: "reservation_changed";
+      data: {
+        reservation_id: Uuid;
+        kind: "parking" | "loading";
+      };
+    }
+  | {
+      event: "notification";
+      data: {
+        id: Uuid;
+      };
+    }
+  | {
+      event: "auth_expired" | "resync";
+      data: Record<string, never>;
+    };

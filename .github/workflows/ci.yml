@@ -96,6 +96,13 @@ jobs:
         env:
           DATABASE_URL: postgresql+asyncpg://parksmart:CHANGE_ME@localhost:5432/parksmart
 
+      - name: Run End-to-End tests
+        if: steps.backend-status.outputs.ready == 'true'
+        run: |
+          pytest backend/tests/e2e
+        env:
+          DATABASE_URL: postgresql+asyncpg://parksmart:CHANGE_ME@localhost:5432/parksmart
+
   web:
     runs-on: ubuntu-latest
     defaults:
@@ -142,3 +149,40 @@ jobs:
         if: steps.web-status.outputs.ready == 'true'
         run: |
           npm run build
+
+  driver-app:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: driver-app
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Check driver-app readiness
+        id: driver-status
+        shell: bash
+        run: |
+          if [ -s driver-app/package.json ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Driver app checks skipped because package.json is missing or empty."
+            echo "Driver app checks skipped: package.json is missing or empty." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Set up Node.js 20
+        if: steps.driver-status.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        if: steps.driver-status.outputs.ready == 'true'
+        run: |
+          npm install
+
+      - name: Typecheck driver-app
+        if: steps.driver-status.outputs.ready == 'true'
+        run: |
+          npm run typecheck

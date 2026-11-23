@@ -1,4 +1,4 @@
-.PHONY: up down migrate seed test e2e lint fmt simulate
+.PHONY: up down migrate seed test e2e lint fmt simulate backup
 
 up:
 	docker compose up -d --build
@@ -17,6 +17,9 @@ test:
 
 e2e:
 	docker compose exec api pytest backend/tests/e2e -q
+
+backup:
+	bash scripts/backup_db.sh
 
 lint:
 	ruff check backend edge simulator forecast_worker

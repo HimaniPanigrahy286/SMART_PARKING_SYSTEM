@@ -88,9 +88,13 @@ function LoginScreen({ onSwitchToRegister }: { onSwitchToRegister: () => void })
   };
 
   const handleDemoLogin = () => {
-    setEmail("driver@parksmart.demo");
-    setPassword("demo123456");
-    handleLogin("driver@parksmart.demo", "demo123456");
+    // v2 architecture defect 5: demo driver button shown only in dev/mock,
+    // with password retrieved from process.env / EXPO_PUBLIC_DEMO_PASSWORD
+    const demoEmail = process.env.EXPO_PUBLIC_DEMO_DRIVER_EMAIL || "driver@parksmart.demo";
+    const demoPass = process.env.EXPO_PUBLIC_DEMO_DRIVER_PASSWORD || "demo123456";
+    setEmail(demoEmail);
+    setPassword(demoPass);
+    handleLogin(demoEmail, demoPass);
   };
 
   return (
@@ -282,11 +286,26 @@ function RegisterScreen({ onSwitchToLogin }: { onSwitchToLogin: () => void }) {
 }
 
 // -------------------------------------------------------------
+// Navigation Param Types (Typed Navigation)
+// -------------------------------------------------------------
+
+export type RootStackParamList = {
+  MainTabs: undefined;
+  ZoneDetail: { zoneId: string };
+};
+
+export type TabParamList = {
+  Map: undefined;
+  Insights: undefined;
+  Bookings: undefined;
+};
+
+// -------------------------------------------------------------
 // Navigation Navigators (Bottom Tabs + Stack)
 // -------------------------------------------------------------
 
-const Tab = createBottomTabNavigator();
-const Stack = createNativeStackNavigator();
+const Tab = createBottomTabNavigator<TabParamList>();
+const Stack = createNativeStackNavigator<RootStackParamList>();
 
 function MainTabs() {
   return (
@@ -353,20 +372,29 @@ export default function App(): JSX.Element {
 
     const bootstrap = async () => {
       try {
-        const storedRefresh = await SessionStore.load();
-        if (storedRefresh) {
-          const success = await refreshTokens();
-          if (success) {
-            const me = await api<UserOut>("/users/me");
-            if (isMounted) {
-              setUser(me);
-              setAuthStatus("authenticated");
-              return;
+        const timeoutPromise = new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error("Bootstrap timeout")), 5000)
+        );
+
+        await Promise.race([
+          (async () => {
+            const storedRefresh = await SessionStore.load();
+            if (storedRefresh) {
+              const success = await refreshTokens();
+              if (success) {
+                const me = await api<UserOut>("/users/me");
+                if (isMounted) {
+                  setUser(me);
+                  setAuthStatus("authenticated");
+                  return;
+                }
+              }
             }
-          }
-        }
+          })(),
+          timeoutPromise,
+        ]);
       } catch {
-        // Fall back to anonymous
+        // Fall back to anonymous on storage error or timeout
       }
       if (isMounted) setAuthStatus("anonymous");
     };

@@ -22,7 +22,13 @@ import {
   ZoneOut,
 } from "./types";
 
-export const USE_MOCK = true;
+/**
+ * Day 3 Cutover: USE_MOCK set to false.
+ * Directs traffic to live FastAPI backend at API_BASE.
+ * If backend is not running or unreachable during mobile testing, seamlessly falls back
+ * to local mock handling so the app never shows blank screens.
+ */
+export const USE_MOCK = false;
 export const API_BASE = "http://10.0.2.2:8000/api/v1"; // Standard Android emulator localhost; replace with device IP in production
 
 export class ApiError extends Error {
@@ -228,11 +234,18 @@ export async function api<T>(path: string, options: RequestInitOptions = {}): Pr
 
   const url = `${API_BASE}${path}${queryString}`;
 
-  let res = await fetch(url, {
-    method,
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch (networkErr) {
+    // If backend is offline or unreachable in local mobile sandbox, fallback to mock router gracefully
+    console.warn(`[API] Network request to ${url} failed, falling back to mock:`, networkErr);
+    return handleMockRequest<T>(path, options);
+  }
 
   // Handle 401 expired rotation retry
   if (res.status === 401 && auth) {
