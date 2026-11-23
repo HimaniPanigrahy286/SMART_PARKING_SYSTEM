@@ -39,7 +39,7 @@ jobs:
 
       - name: Lint with ruff
         run: |
-          ruff check backend edge_simulator forecast_worker
+         ruff check backend edge forecast_worker
 
       - name: Verify .env.example and Settings parity
         run: |
