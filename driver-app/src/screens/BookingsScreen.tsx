@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -7,11 +7,31 @@ import {
   RefreshControl,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
 import { api, describeApiError } from "../api/client";
 import { Page, ReservationOut, ReservationStatus } from "../api/types";
+import { formatIstDate, formatIstRange, parseIstInput, toIstInputParts } from "../utils/time";
+
+type Filter = "all" | "active" | "completed" | "cancelled";
+const FILTERS: { key: Filter; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "active", label: "Active" },
+  { key: "completed", label: "Completed" },
+  { key: "cancelled", label: "Cancelled" },
+];
+
+const ACTIVE: ReservationStatus[] = ["pending", "confirmed", "checked_in", "in_progress"];
+const CANCELLED: ReservationStatus[] = ["cancelled", "no_show", "expired"];
+
+function matchesFilter(status: ReservationStatus, f: Filter): boolean {
+  if (f === "all") return true;
+  if (f === "active") return ACTIVE.includes(status);
+  if (f === "completed") return status === "completed";
+  return CANCELLED.includes(status);
+}
 
 export function BookingsScreen(): JSX.Element {
   const [bookings, setBookings] = useState<ReservationOut[]>([]);
@@ -19,9 +39,13 @@ export function BookingsScreen(): JSX.Element {
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<Filter>("all");
 
   // Reschedule state
   const [rescheduleTarget, setRescheduleTarget] = useState<ReservationOut | null>(null);
+  const [customDate, setCustomDate] = useState("");
+  const [customTime, setCustomTime] = useState("");
+  const [rescheduleError, setRescheduleError] = useState<string | null>(null);
 
   const fetchBookings = useCallback(async () => {
     setError(null);
@@ -37,18 +61,17 @@ export function BookingsScreen(): JSX.Element {
   }, []);
 
   useEffect(() => {
-    fetchBookings();
+    void fetchBookings();
   }, [fetchBookings]);
 
-  // Status transitions: Never DELETE, strictly POST status
+  const visible = useMemo(() => bookings.filter((b) => matchesFilter(b.status, filter)), [bookings, filter]);
+
+  // Status transitions: never DELETE, always POST .../status
   const handleTransition = async (id: string, toStatus: ReservationStatus) => {
     setBusyId(id);
     try {
-      await api<ReservationOut>(`/parking-reservations/${id}/status`, {
-        method: "POST",
-        body: { to_status: toStatus },
-      });
-      fetchBookings();
+      await api<ReservationOut>(`/parking-reservations/${id}/status`, { method: "POST", body: { to_status: toStatus } });
+      await fetchBookings();
     } catch (err) {
       Alert.alert("Action Failed", describeApiError(err));
     } finally {
@@ -56,31 +79,59 @@ export function BookingsScreen(): JSX.Element {
     }
   };
 
-  // Reschedule handler
-  const handleConfirmReschedule = async (extensionMins: number) => {
-    if (!rescheduleTarget) return;
-    const oldStart = new Date(rescheduleTarget.start);
-    const oldEnd = new Date(rescheduleTarget.end);
-    const newStart = new Date(oldStart.getTime() + extensionMins * 60000);
-    const newEnd = new Date(oldEnd.getTime() + extensionMins * 60000);
+  const confirmCancel = (item: ReservationOut) => {
+    Alert.alert("Cancel reservation?", `Cancel ${item.reference}? This frees the bay for other drivers.`, [
+      { text: "Keep it", style: "cancel" },
+      { text: "Cancel reservation", style: "destructive", onPress: () => void handleTransition(item.id, "cancelled") },
+    ]);
+  };
 
-    setBusyId(rescheduleTarget.id);
+  const openReschedule = (item: ReservationOut) => {
+    const parts = toIstInputParts(item.start);
+    setCustomDate(parts.date);
+    setCustomTime(parts.time);
+    setRescheduleError(null);
+    setRescheduleTarget(item);
+  };
+
+  // PUT .../schedule with {start, end}; duration is preserved
+  const submitReschedule = async (newStart: Date) => {
+    if (!rescheduleTarget) return;
+    const target = rescheduleTarget;
+    const durationMs = new Date(target.end).getTime() - new Date(target.start).getTime();
+    if (newStart.getTime() < Date.now()) {
+      setRescheduleError("Choose a start time in the future.");
+      return;
+    }
+    const newEnd = new Date(newStart.getTime() + durationMs);
+    setBusyId(target.id);
     setRescheduleTarget(null);
     try {
-      await api<ReservationOut>(`/parking-reservations/${rescheduleTarget.id}/schedule`, {
+      await api<ReservationOut>(`/parking-reservations/${target.id}/schedule`, {
         method: "PUT",
-        body: {
-          start: newStart.toISOString(),
-          end: newEnd.toISOString(),
-        },
+        body: { start: newStart.toISOString(), end: newEnd.toISOString() },
       });
-      fetchBookings();
+      await fetchBookings();
       Alert.alert("Success", "Reservation rescheduled successfully.");
     } catch (err) {
       Alert.alert("Reschedule Conflict", describeApiError(err));
     } finally {
       setBusyId(null);
     }
+  };
+
+  const shiftBy = (mins: number) => {
+    if (!rescheduleTarget) return;
+    void submitReschedule(new Date(new Date(rescheduleTarget.start).getTime() + mins * 60000));
+  };
+
+  const applyCustom = () => {
+    const d = parseIstInput(customDate.trim(), customTime.trim());
+    if (!d) {
+      setRescheduleError("Use date YYYY-MM-DD and time HH:MM (IST).");
+      return;
+    }
+    void submitReschedule(d);
   };
 
   const getStatusColor = (status: ReservationStatus) => {
@@ -105,14 +156,6 @@ export function BookingsScreen(): JSX.Element {
   const renderBooking = ({ item }: { item: ReservationOut }) => {
     const statusTheme = getStatusColor(item.status);
     const isBusy = busyId === item.id;
-    const startStr = new Date(item.start).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    const endStr = new Date(item.end).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    const dateStr = new Date(item.start).toLocaleDateString([], {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-
     const isTerminal = ["completed", "cancelled", "no_show", "expired"].includes(item.status);
 
     return (
@@ -120,48 +163,33 @@ export function BookingsScreen(): JSX.Element {
         <View style={styles.cardHeader}>
           <View>
             <Text style={styles.referenceText}>{item.reference}</Text>
-            <Text style={styles.bayText}>Bay: {item.bay_id} • Vehicle: {item.vehicle_category}</Text>
+            <Text style={styles.bayText}>Bay: {item.bay_id} • Vehicle: {item.vehicle_category.replace(/_/g, " ")}</Text>
           </View>
           <View style={[styles.statusBadge, { backgroundColor: statusTheme.bg }]}>
             <Text style={[styles.statusBadgeText, { color: statusTheme.text }]}>
-              {item.status.replace("_", " ").toUpperCase()}
+              {item.status.replace(/_/g, " ").toUpperCase()}
             </Text>
           </View>
         </View>
 
         <View style={styles.timeBox}>
-          <Text style={styles.timeDate}>{dateStr}</Text>
-          <Text style={styles.timeHours}>
-            {startStr} – {endStr}
-          </Text>
+          <Text style={styles.timeDate}>{formatIstDate(item.start)}</Text>
+          <Text style={styles.timeHours}>{formatIstRange(item.start, item.end)} IST</Text>
         </View>
 
-        {/* Lifecycle Action Buttons */}
-        {!isTerminal && (
+        {item.status === "pending" && <Text style={styles.pendingNote}>⏳ Awaiting operator confirmation</Text>}
+
+        {!isTerminal && item.status !== "pending" && (
           <View style={styles.actionRow}>
             {item.status === "confirmed" && (
               <>
-                <TouchableOpacity
-                  style={[styles.btn, styles.btnPrimary]}
-                  onPress={() => handleTransition(item.id, "checked_in")}
-                  disabled={isBusy}
-                >
+                <TouchableOpacity style={[styles.btn, styles.btnPrimary]} onPress={() => void handleTransition(item.id, "checked_in")} disabled={isBusy}>
                   <Text style={styles.btnText}>Check In</Text>
                 </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.btn, styles.btnOutline]}
-                  onPress={() => setRescheduleTarget(item)}
-                  disabled={isBusy}
-                >
+                <TouchableOpacity style={[styles.btn, styles.btnOutline]} onPress={() => openReschedule(item)} disabled={isBusy}>
                   <Text style={styles.btnOutlineText}>Reschedule</Text>
                 </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.btn, styles.btnDanger]}
-                  onPress={() => handleTransition(item.id, "cancelled")}
-                  disabled={isBusy}
-                >
+                <TouchableOpacity style={[styles.btn, styles.btnDanger]} onPress={() => confirmCancel(item)} disabled={isBusy}>
                   <Text style={styles.btnDangerText}>Cancel</Text>
                 </TouchableOpacity>
               </>
@@ -169,30 +197,17 @@ export function BookingsScreen(): JSX.Element {
 
             {item.status === "checked_in" && (
               <>
-                <TouchableOpacity
-                  style={[styles.btn, styles.btnSuccess]}
-                  onPress={() => handleTransition(item.id, "in_progress")}
-                  disabled={isBusy}
-                >
+                <TouchableOpacity style={[styles.btn, styles.btnSuccess]} onPress={() => void handleTransition(item.id, "in_progress")} disabled={isBusy}>
                   <Text style={styles.btnText}>Start Parking</Text>
                 </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.btn, styles.btnDanger]}
-                  onPress={() => handleTransition(item.id, "cancelled")}
-                  disabled={isBusy}
-                >
+                <TouchableOpacity style={[styles.btn, styles.btnDanger]} onPress={() => confirmCancel(item)} disabled={isBusy}>
                   <Text style={styles.btnDangerText}>Cancel</Text>
                 </TouchableOpacity>
               </>
             )}
 
             {item.status === "in_progress" && (
-              <TouchableOpacity
-                style={[styles.btn, styles.btnSuccess]}
-                onPress={() => handleTransition(item.id, "completed")}
-                disabled={isBusy}
-              >
+              <TouchableOpacity style={[styles.btn, styles.btnSuccess]} onPress={() => void handleTransition(item.id, "completed")} disabled={isBusy}>
                 <Text style={styles.btnText}>Complete & Depart</Text>
               </TouchableOpacity>
             )}
@@ -204,6 +219,14 @@ export function BookingsScreen(): JSX.Element {
 
   return (
     <View style={styles.container}>
+      <View style={styles.tabsRow}>
+        {FILTERS.map((f) => (
+          <TouchableOpacity key={f.key} style={[styles.tab, filter === f.key && styles.tabActive]} onPress={() => setFilter(f.key)}>
+            <Text style={[styles.tabText, filter === f.key && styles.tabTextActive]}>{f.label}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
       {error && (
         <View style={styles.errorBox}>
           <Text style={styles.errorText}>⚠️ {error}</Text>
@@ -217,7 +240,7 @@ export function BookingsScreen(): JSX.Element {
         </View>
       ) : (
         <FlatList
-          data={bookings}
+          data={visible}
           keyExtractor={(item) => item.id}
           renderItem={renderBooking}
           contentContainerStyle={styles.listContent}
@@ -226,16 +249,18 @@ export function BookingsScreen(): JSX.Element {
               refreshing={refreshing}
               onRefresh={() => {
                 setRefreshing(true);
-                fetchBookings();
+                void fetchBookings();
               }}
               tintColor="#0284C7"
             />
           }
           ListEmptyComponent={
             <View style={styles.centerContainer}>
-              <Text style={styles.emptyTitle}>No Active Reservations</Text>
+              <Text style={styles.emptyTitle}>{filter === "all" ? "No Reservations" : "Nothing in this tab"}</Text>
               <Text style={styles.emptySub}>
-                Explore nearby zones on the Map tab to book your legal parking bay in advance.
+                {filter === "all"
+                  ? "Explore nearby zones on the Map tab to book your legal parking bay in advance."
+                  : "No reservations match this filter."}
               </Text>
             </View>
           }
@@ -243,41 +268,33 @@ export function BookingsScreen(): JSX.Element {
       )}
 
       {/* Reschedule Modal */}
-      <Modal visible={!!rescheduleTarget} transparent animationType="fade">
+      <Modal visible={!!rescheduleTarget} transparent animationType="fade" onRequestClose={() => setRescheduleTarget(null)}>
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>Reschedule Parking Slot</Text>
             <Text style={styles.modalSub}>
-              Shift your booking window. The system verifies anti-overlap constraints across all bays.
+              Shift your booking or pick a new start time. Duration is kept; the server checks for overlaps.
             </Text>
 
             <View style={styles.modalOptions}>
-              <TouchableOpacity
-                style={styles.modalOptBtn}
-                onPress={() => handleConfirmReschedule(30)}
-              >
-                <Text style={styles.modalOptText}>+30 Minutes</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.modalOptBtn}
-                onPress={() => handleConfirmReschedule(60)}
-              >
-                <Text style={styles.modalOptText}>+1 Hour</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.modalOptBtn}
-                onPress={() => handleConfirmReschedule(120)}
-              >
-                <Text style={styles.modalOptText}>+2 Hours</Text>
-              </TouchableOpacity>
+              {[30, 60, 120].map((m) => (
+                <TouchableOpacity key={m} style={styles.modalOptBtn} onPress={() => shiftBy(m)}>
+                  <Text style={styles.modalOptText}>{m === 30 ? "+30 Minutes" : m === 60 ? "+1 Hour" : "+2 Hours"}</Text>
+                </TouchableOpacity>
+              ))}
             </View>
 
-            <TouchableOpacity
-              style={styles.modalCancelBtn}
-              onPress={() => setRescheduleTarget(null)}
-            >
+            <Text style={styles.inputLabel}>OR PICK A START (IST)</Text>
+            <View style={styles.inputRow}>
+              <TextInput style={styles.input} value={customDate} onChangeText={setCustomDate} placeholder="YYYY-MM-DD" placeholderTextColor="#64748B" />
+              <TextInput style={styles.input} value={customTime} onChangeText={setCustomTime} placeholder="HH:MM" placeholderTextColor="#64748B" />
+            </View>
+            {rescheduleError && <Text style={styles.modalError}>{rescheduleError}</Text>}
+            <TouchableOpacity style={[styles.modalOptBtn, { marginTop: 10 }]} onPress={applyCustom}>
+              <Text style={styles.modalOptText}>Apply custom time</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setRescheduleTarget(null)}>
               <Text style={styles.modalCancelText}>Dismiss</Text>
             </TouchableOpacity>
           </View>
@@ -288,6 +305,16 @@ export function BookingsScreen(): JSX.Element {
 }
 
 const styles = StyleSheet.create({
+  tabsRow: { flexDirection: "row", paddingHorizontal: 16, paddingTop: 12, gap: 8 },
+  tab: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, backgroundColor: "#1E293B", borderWidth: 1, borderColor: "#334155" },
+  tabActive: { backgroundColor: "#0284C7", borderColor: "#38BDF8" },
+  tabText: { color: "#CBD5E1", fontSize: 12, fontWeight: "600" },
+  tabTextActive: { color: "#FFFFFF", fontWeight: "800" },
+  pendingNote: { marginTop: 12, color: "#FDE68A", fontSize: 12, fontWeight: "600" },
+  input: { backgroundColor: "#0F172A", borderRadius: 8, borderWidth: 1, borderColor: "#334155", paddingHorizontal: 12, paddingVertical: 9, color: "#F8FAFC", fontSize: 14, flex: 1 },
+  inputRow: { flexDirection: "row", gap: 8, marginTop: 8 },
+  inputLabel: { color: "#94A3B8", fontSize: 11, fontWeight: "700", marginTop: 14, letterSpacing: 0.5 },
+  modalError: { color: "#FCA5A5", fontSize: 12, marginTop: 8 },
   container: {
     flex: 1,
     backgroundColor: "#0F172A",

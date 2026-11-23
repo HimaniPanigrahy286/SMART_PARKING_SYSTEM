@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -15,6 +15,7 @@ import { useFocusEffect, useRoute } from "@react-navigation/native";
 import { api, describeApiError, openStream } from "../api/client";
 import {
   AvailabilityOut,
+  BayOut,
   CrowdCurrentOut,
   FacilityOut,
   LiveEvent,
@@ -27,6 +28,29 @@ import {
 import { ArrivalTimeSelector } from "../components/ArrivalTimeSelector";
 import { CrowdChip, DataBadge } from "../components/DataBadge";
 
+const CATEGORY_LABEL: Record<VehicleCategory, string> = {
+  two_wheeler: "Two-wheelers",
+  car: "Cars",
+  van: "Vans",
+  truck: "Trucks",
+  bus: "Buses",
+};
+
+/** Hours come only from the server's operating_schedule; no fallback invented here. */
+function formatSchedule(zone: ZoneOut): string {
+  const first = zone.operating_schedule?.all?.[0];
+  if (!first || first.length < 2 || !first[0] || !first[1]) return "Schedule not available";
+  return `${first[0]} – ${first[1]} (Daily)`;
+}
+
+/** Union of bay.permitted_vehicle_categories; falls back to the zone kind when bays are not available. */
+function formatVehicles(zone: ZoneOut, bays: BayOut[] | null): string {
+  const cats = new Set<VehicleCategory>();
+  (bays ?? []).forEach((b) => b.permitted_vehicle_categories.forEach((c) => cats.add(c)));
+  if (cats.size > 0) return [...cats].map((c) => CATEGORY_LABEL[c]).join(", ");
+  return `${zone.kind[0]?.toUpperCase()}${zone.kind.slice(1)} zone — categories not listed`;
+}
+
 export function ZoneDetailScreen({ navigation }: { navigation: any }): JSX.Element {
   const route = useRoute<any>();
   const zoneId: string = route.params?.zoneId || "zone-1-janpath";
@@ -36,6 +60,8 @@ export function ZoneDetailScreen({ navigation }: { navigation: any }): JSX.Eleme
   const [facilities, setFacilities] = useState<FacilityOut[]>([]);
   const [crowd, setCrowd] = useState<CrowdCurrentOut | null>(null);
   const [estimate, setEstimate] = useState<AvailabilityOut | null>(null);
+  const [estimateError, setEstimateError] = useState<string | null>(null);
+  const [bays, setBays] = useState<BayOut[] | null>(null);
 
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -46,26 +72,35 @@ export function ZoneDetailScreen({ navigation }: { navigation: any }): JSX.Eleme
   const [useTravelTime, setUseTravelTime] = useState<boolean>(false);
   const [selectedCategory] = useState<VehicleCategory>("car");
 
-  // Load zone metadata, live stats, and facilities
-  const fetchZoneData = useCallback(async () => {
-    try {
-      const [zoneData, liveData, facData, crowdData] = await Promise.all([
-        api<ZoneOut>(`/zones/${zoneId}`),
-        api<ZoneLiveOut>(`/zones/${zoneId}/live`),
-        api<FacilityOut[]>(`/zones/${zoneId}/facilities`),
-        api<CrowdCurrentOut>(`/crowd/zones/${zoneId}/current`).catch(() => null),
-      ]);
+  // Load zone metadata, live stats, facilities and bays. `silent` = background SSE refresh (no spinner).
+  const fetchZoneData = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setLoading(true);
+        setError(null);
+      }
+      try {
+        const [zoneData, liveData, facData, crowdData, bayData] = await Promise.all([
+          api<ZoneOut>(`/zones/${zoneId}`),
+          api<ZoneLiveOut>(`/zones/${zoneId}/live`),
+          api<FacilityOut[]>(`/zones/${zoneId}/facilities`),
+          api<CrowdCurrentOut>(`/crowd/zones/${zoneId}/current`).catch(() => null),
+          api<BayOut[]>(`/zones/${zoneId}/bays`).catch(() => null),
+        ]);
 
-      setZone(zoneData);
-      setLive(liveData);
-      setFacilities(facData);
-      setCrowd(crowdData);
-    } catch (err) {
-      setError(describeApiError(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [zoneId]);
+        setZone(zoneData);
+        setLive(liveData);
+        setFacilities(facData);
+        setCrowd(crowdData);
+        setBays(bayData);
+      } catch (err) {
+        if (!silent) setError(describeApiError(err));
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [zoneId]
+  );
 
   // Load AI availability probability estimate
   const fetchEstimate = useCallback(async () => {
@@ -77,13 +112,16 @@ export function ZoneDetailScreen({ navigation }: { navigation: any }): JSX.Eleme
           arrival_time: arrival,
           origin: { lat: 20.2961, lon: 85.8245 },
           use_travel_time: useTravelTime,
+          vehicle_category: selectedCategory,
         },
       });
       setEstimate(est);
-    } catch {
-      // Keep previous or set estimate error
+      setEstimateError(null);
+    } catch (err) {
+      setEstimate(null); // never leave a stale probability on screen after a failed request
+      setEstimateError(describeApiError(err));
     }
-  }, [zoneId, arrival, useTravelTime]);
+  }, [zoneId, arrival, useTravelTime, selectedCategory]);
 
   useEffect(() => {
     fetchZoneData();
@@ -93,30 +131,31 @@ export function ZoneDetailScreen({ navigation }: { navigation: any }): JSX.Eleme
     fetchEstimate();
   }, [fetchEstimate]);
 
-  // Connect SSE while focused
+  // SSE lifecycle independent of callback identities (latest callbacks held in refs)
+  const refreshRef = useRef({ zone: fetchZoneData, estimate: fetchEstimate });
+  refreshRef.current = { zone: fetchZoneData, estimate: fetchEstimate };
+
   useFocusEffect(
     useCallback(() => {
+      const refresh = () => {
+        void refreshRef.current.zone(true);
+        void refreshRef.current.estimate();
+      };
       const closeStream = openStream({
         onEvent: (event: LiveEvent) => {
           if (
-            (event.event === "bay_changed" && (event.data as any).zone_id === zoneId) ||
-            (event.event === "zone_summary" && (event.data as any).zone_id === zoneId) ||
-            (event.event === "crowd_changed" && (event.data as any).zone_id === zoneId)
+            (event.event === "bay_changed" || event.event === "zone_summary" || event.event === "crowd_changed") &&
+            event.data.zone_id === zoneId
           ) {
-            fetchZoneData();
-            fetchEstimate();
+            refresh();
           }
         },
-        onResync: () => {
-          fetchZoneData();
-          fetchEstimate();
-        },
+        onResync: refresh,
       });
-
       return () => {
         closeStream();
       };
-    }, [zoneId, fetchZoneData, fetchEstimate])
+    }, [zoneId])
   );
 
   // Navigate to external Maps app
@@ -203,7 +242,7 @@ export function ZoneDetailScreen({ navigation }: { navigation: any }): JSX.Eleme
     return (
       <View style={styles.centerContainer}>
         <Text style={styles.errorText}>⚠️ {error || "Zone details could not be loaded"}</Text>
-        <TouchableOpacity style={styles.retryButton} onPress={fetchZoneData}>
+        <TouchableOpacity style={styles.retryButton} onPress={() => void fetchZoneData()}>
           <Text style={styles.retryButtonText}>Retry</Text>
         </TouchableOpacity>
       </View>
@@ -211,6 +250,8 @@ export function ZoneDetailScreen({ navigation }: { navigation: any }): JSX.Eleme
   }
 
   const primaryFacility = facilities[0];
+  const scheduleText = formatSchedule(zone);
+  const vehiclesText = formatVehicles(zone, bays);
   const isLive = live?.data_state === "live";
 
   return (
@@ -300,6 +341,13 @@ export function ZoneDetailScreen({ navigation }: { navigation: any }): JSX.Eleme
           />
         </View>
 
+        {!estimate && estimateError && (
+          <View style={styles.estimateBox}>
+            <Text style={styles.probabilityText}>Estimate unavailable</Text>
+            <Text style={styles.estimateSubLabel}>{estimateError}</Text>
+          </View>
+        )}
+
         {estimate && (
           <View style={styles.estimateBox}>
             <View style={styles.estimateMainRow}>
@@ -307,12 +355,12 @@ export function ZoneDetailScreen({ navigation }: { navigation: any }): JSX.Eleme
                 <Text style={styles.probabilityText}>
                   {estimate.probability !== null
                     ? `${Math.round(estimate.probability * 100)}%`
-                    : "Unavailable"}
+                    : "Estimate unavailable"}
                 </Text>
                 <Text style={styles.estimateSubLabel}>
                   {estimate.probability !== null
                     ? "Probability of Finding a Free Bay"
-                    : estimate.reason || "Estimate currently unavailable"}
+                    : estimate.reason || "No reason provided by the server"}
                 </Text>
               </View>
 
@@ -325,7 +373,7 @@ export function ZoneDetailScreen({ navigation }: { navigation: any }): JSX.Eleme
               </View>
             </View>
 
-            {estimate.expected_available !== null && (
+            {estimate.expected_available !== null && estimate.expected_available !== undefined && (
               <View style={styles.estimateStatsRow}>
                 <Text style={styles.estimateStat}>
                   Expected Free Bays:{" "}
@@ -333,14 +381,14 @@ export function ZoneDetailScreen({ navigation }: { navigation: any }): JSX.Eleme
                 </Text>
                 <Text style={styles.estimateStat}>
                   Expected Occupancy:{" "}
-                  <Text style={styles.boldWhite}>{estimate.expected_occupancy_pct?.toFixed(0)}%</Text>
+                  <Text style={styles.boldWhite}>{estimate.expected_occupancy_pct != null ? `${estimate.expected_occupancy_pct.toFixed(0)}%` : "—"}</Text>
                 </Text>
               </View>
             )}
 
-            {estimate.uncertainty && (
+            {estimate.uncertainty?.lower != null && estimate.uncertainty?.upper != null && (
               <Text style={styles.uncertaintyText}>
-                80% Confidence Interval: [{estimate.uncertainty.lower} - {estimate.uncertainty.upper} bays free]
+                Uncertainty range: [{estimate.uncertainty.lower} – {estimate.uncertainty.upper} bays free]
               </Text>
             )}
           </View>
@@ -352,19 +400,19 @@ export function ZoneDetailScreen({ navigation }: { navigation: any }): JSX.Eleme
         <Text style={styles.sectionTitle}>SCHEDULE & TARIFF</Text>
         <View style={styles.infoRow}>
           <Text style={styles.infoKey}>🕒 Operating Hours:</Text>
-          <Text style={styles.infoVal}>06:00 AM – 11:00 PM (Daily)</Text>
+          <Text style={styles.infoVal}>{scheduleText}</Text>
         </View>
 
         <View style={styles.infoRow}>
           <Text style={styles.infoKey}>💳 Parking Fee:</Text>
           <Text style={styles.infoVal}>
-            {primaryFacility?.fee ? `₹${primaryFacility.fee.rate_per_hour} / hr` : "₹20.00 / hr"}
+            {primaryFacility?.fee ? `₹${primaryFacility.fee.rate_per_hour} / hr` : "Fee not available"}
           </Text>
         </View>
 
         <View style={styles.infoRow}>
           <Text style={styles.infoKey}>🚗 Permitted Vehicles:</Text>
-          <Text style={styles.infoVal}>Cars, Two-Wheelers</Text>
+          <Text style={styles.infoVal}>{vehiclesText}</Text>
         </View>
       </View>
 

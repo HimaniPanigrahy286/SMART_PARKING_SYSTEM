@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -13,7 +13,7 @@ import MapView, { Marker, UrlTile } from "react-native-maps";
 import * as Location from "expo-location";
 import { useFocusEffect } from "@react-navigation/native";
 import { api, describeApiError, openStream } from "../api/client";
-import { DataState, LatLon, LiveEvent, NearbyZoneOut, VehicleCategory } from "../api/types";
+import { DataState, LatLon, LiveEvent, NearbyZoneOut, VehicleCategory, ZoneLiveOut } from "../api/types";
 import { DataBadge } from "../components/DataBadge";
 
 // Default coordinate: Bhubaneswar City Center (Odisha)
@@ -21,6 +21,52 @@ const BHUBANESWAR_CENTER: LatLon = {
   lat: 20.2961,
   lon: 85.8245,
 };
+
+const getMarkerColor = (dataState: DataState, available: number | null): string => {
+  if (dataState === "unavailable" || dataState === "unknown" || available === null) return "#64748B"; // grey
+  if (dataState === "stale") return "#F59E0B"; // amber
+  if (available > 10) return "#10B981"; // green
+  if (available > 0) return "#0284C7"; // blue
+  return "#EF4444"; // full
+};
+
+interface ZoneRowProps {
+  item: NearbyZoneOut;
+  onPress: (zoneId: string) => void;
+}
+
+// Memoised row: only re-renders when its own item changes (SSE patches replace a single object).
+const ZoneRow = React.memo(function ZoneRow({ item, onPress }: ZoneRowProps): JSX.Element {
+  const isLive = item.data_state === "live";
+  const availableText =
+    item.available_bays !== null ? `${item.available_bays} bays free` : "No live data (estimate unavailable)";
+
+  return (
+    <TouchableOpacity style={styles.card} activeOpacity={0.7} onPress={() => onPress(item.zone.id)}>
+      <View style={styles.cardHeader}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.zoneName} numberOfLines={1}>
+            {item.zone.name}
+          </Text>
+          <Text style={styles.distanceText}>
+            📍 {Math.round(item.distance_m)}m away • Capacity: {item.zone.capacity}
+          </Text>
+        </View>
+        <View style={[styles.statusIndicator, { backgroundColor: getMarkerColor(item.data_state, item.available_bays) }]}>
+          <Text style={styles.statusIndicatorText}>{item.available_bays !== null ? item.available_bays : "?"}</Text>
+        </View>
+      </View>
+
+      <View style={styles.availabilityRow}>
+        <Text style={[styles.availabilityText, !isLive && styles.availabilityTextMuted]}>{availableText}</Text>
+      </View>
+
+      <View style={styles.badgeRow}>
+        <DataBadge dataState={item.data_state} provenance={item.provenance} observedAt={item.observed_at} compact />
+      </View>
+    </TouchableOpacity>
+  );
+});
 
 export function MapScreen({ navigation }: { navigation: any }): JSX.Element {
   const [userLocation, setUserLocation] = useState<LatLon>(BHUBANESWAR_CENTER);
@@ -76,92 +122,71 @@ export function MapScreen({ navigation }: { navigation: any }): JSX.Element {
     fetchNearbyZones();
   }, [fetchNearbyZones]);
 
-  // 3. Connect SSE live stream while this screen is focused
+  // Stable handles so effects/rows never depend on changing function identities
+  const fetchRef = useRef(fetchNearbyZones);
+  fetchRef.current = fetchNearbyZones;
+  const navigationRef = useRef(navigation);
+  navigationRef.current = navigation;
+  const inflightZones = useRef<Set<string>>(new Set());
+
+  const openZone = useCallback((zoneId: string) => {
+    navigationRef.current.navigate("ZoneDetail", { zoneId });
+  }, []);
+
+  // 3. In-place patch of one zone from /zones/{id}/live (no spinner, no list reload)
+  const patchZoneLive = useCallback(async (zoneId: string) => {
+    if (inflightZones.current.has(zoneId)) return; // coalesce bay_changed + zone_summary bursts
+    inflightZones.current.add(zoneId);
+    try {
+      const live = await api<ZoneLiveOut>(`/zones/${zoneId}/live`);
+      setZones((prev) =>
+        prev.map((z) =>
+          z.zone.id === zoneId
+            ? {
+                ...z,
+                available_bays: live.available_bays,
+                occupied_bays: live.occupied_bays,
+                unknown_bays: live.unknown_bays,
+                data_state: live.data_state,
+                observed_at: live.observed_at,
+                provenance: live.provenance,
+              }
+            : z
+        )
+      );
+    } catch {
+      // keep last known values; the badge age keeps ticking so staleness stays visible
+    } finally {
+      inflightZones.current.delete(zoneId);
+    }
+  }, []);
+
+  // 4. SSE lifecycle is independent of fetchNearbyZones identity
   useFocusEffect(
     useCallback(() => {
       const closeStream = openStream({
         onEvent: (event: LiveEvent) => {
           if (event.event === "bay_changed" || event.event === "zone_summary") {
-            // Update the affected zone or refresh nearby
-            fetchNearbyZones();
+            void patchZoneLive(event.data.zone_id);
           }
         },
         onResync: () => {
-          fetchNearbyZones();
+          void fetchRef.current();
         },
         onState: (connected: boolean) => {
           setStreamConnected(connected);
         },
       });
-
       return () => {
         closeStream();
       };
-    }, [fetchNearbyZones])
+    }, [patchZoneLive])
   );
 
-  const getMarkerColor = (dataState: DataState, available: number | null): string => {
-    if (dataState === "unavailable" || dataState === "unknown" || available === null) {
-      return "#64748B"; // Slate grey
-    }
-    if (dataState === "stale") {
-      return "#F59E0B"; // Amber
-    }
-    if (available > 10) {
-      return "#10B981"; // Emerald green
-    }
-    if (available > 0) {
-      return "#0284C7"; // Light blue
-    }
-    return "#EF4444"; // Red for full
-  };
-
-  const renderZoneItem = ({ item }: { item: NearbyZoneOut }) => {
-    const isLive = item.data_state === "live";
-    const availableText =
-      item.available_bays !== null
-        ? `${item.available_bays} bays free`
-        : "No live data (estimate unavailable)";
-
-    return (
-      <TouchableOpacity
-        style={styles.card}
-        activeOpacity={0.7}
-        onPress={() => navigation.navigate("ZoneDetail", { zoneId: item.zone.id })}
-      >
-        <View style={styles.cardHeader}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.zoneName} numberOfLines={1}>
-              {item.zone.name}
-            </Text>
-            <Text style={styles.distanceText}>
-              📍 {Math.round(item.distance_m)}m away • Capacity: {item.zone.capacity}
-            </Text>
-          </View>
-          <View style={[styles.statusIndicator, { backgroundColor: getMarkerColor(item.data_state, item.available_bays) }]}>
-            <Text style={styles.statusIndicatorText}>
-              {item.available_bays !== null ? item.available_bays : "?"}
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.availabilityRow}>
-          <Text style={[styles.availabilityText, !isLive && styles.availabilityTextMuted]}>
-            {availableText}
-          </Text>
-        </View>
-
-        <View style={styles.badgeRow}>
-          <DataBadge
-            dataState={item.data_state}
-            provenance={item.provenance}
-            observedAt={item.observed_at}
-            compact
-          />
-        </View>
-      </TouchableOpacity>
-    );
-  };
+  const renderZoneItem = useCallback(
+    ({ item }: { item: NearbyZoneOut }) => <ZoneRow item={item} onPress={openZone} />,
+    [openZone]
+  );
 
   return (
     <View style={styles.container}>
@@ -211,7 +236,7 @@ export function MapScreen({ navigation }: { navigation: any }): JSX.Element {
                     ? `${item.available_bays} available / ${item.zone.capacity} total`
                     : "Live data unavailable"
                 }
-                onCalloutPress={() => navigation.navigate("ZoneDetail", { zoneId: item.zone.id })}
+                onCalloutPress={() => openZone(item.zone.id)}
               >
                 <View style={[styles.customMarker, { backgroundColor: markerColor }]}>
                   <Text style={styles.customMarkerText}>{label}</Text>

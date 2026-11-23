@@ -4,16 +4,17 @@ import { SessionStore } from "../auth/SessionStore";
 import {
   ApiErrorBody,
   AvailabilityOut,
-  BayStatusOut,
-  BayWithStatus,
+  BayOut,
   CrowdCurrentOut,
   FacilityOut,
   LiveEvent,
+  LoadingReservationCreate,
   NearbyZoneOut,
   ParkingReservationCreate,
   RecommendationOut,
   ReservationOut,
   ReservationStatus,
+  SlotOut,
   TokenPair,
   UserOut,
   VehicleCategory,
@@ -109,10 +110,10 @@ export function onAuthLost(listener: () => void): () => void {
   };
 }
 
-function notifyAuthLost(): void {
+async function notifyAuthLost(): Promise<void> {
   inMemoryAccessToken = null;
   inMemoryAccessExpiry = null;
-  SessionStore.clear();
+  await SessionStore.clear();
   authLostListeners.forEach((fn) => fn());
 }
 
@@ -141,7 +142,7 @@ export async function refreshTokens(): Promise<boolean> {
     try {
       const storedRefresh = await SessionStore.load();
       if (!storedRefresh) {
-        notifyAuthLost();
+        await notifyAuthLost();
         return false;
       }
 
@@ -164,7 +165,7 @@ export async function refreshTokens(): Promise<boolean> {
       });
 
       if (!res.ok) {
-        notifyAuthLost();
+        await notifyAuthLost();
         return false;
       }
 
@@ -173,7 +174,7 @@ export async function refreshTokens(): Promise<boolean> {
       await SessionStore.save(data.refresh_token);
       return true;
     } catch {
-      notifyAuthLost();
+      await notifyAuthLost();
       return false;
     } finally {
       refreshPromise = null;
@@ -385,7 +386,7 @@ export function openStream(opts: {
         opts.onState?.(false);
         disconnect();
         if (!isClosed) {
-          const delay = Math.min(1000 * Math.pow(2, retryCount), 30000);
+          const delay = Math.min(1000 * Math.pow(2, retryCount), 30000) + Math.random() * 500;
           retryCount++;
           reconnectTimeout = setTimeout(connect, delay);
         }
@@ -410,7 +411,7 @@ export function openStream(opts: {
   // Handle AppState: pause stream when backgrounded, reconnect on active
   const appStateSub = AppState.addEventListener("change", (nextState: AppStateStatus) => {
     if (nextState === "active" && !isClosed) {
-      connect();
+      if (!eventSource) connect();
     } else if (nextState === "background" || nextState === "inactive") {
       disconnect();
       opts.onState?.(false);
@@ -452,7 +453,7 @@ let mockReservations: ReservationOut[] = [
   },
 ];
 
-const mockZonesData: NearbyZoneOut[] = [
+const MOCK_ZONES_BASE: NearbyZoneOut[] = [
   {
     zone: {
       id: "zone-1-janpath",
@@ -493,12 +494,7 @@ const mockZonesData: NearbyZoneOut[] = [
       crowd_thresholds_configured: true,
       reservations_enabled: true,
       capacity: 30,
-      available_bays: 6,
-      occupied_bays: 24,
-      unknown_bays: 0,
-      data_state: "live",
-      observed_at: new Date().toISOString(),
-      provenance: "simulated",
+      is_active: true,
     },
     distance_m: 820,
     available_bays: 6,
@@ -560,9 +556,151 @@ const mockZonesData: NearbyZoneOut[] = [
   },
 ];
 
+/** Fresh copy per request so observed_at never looks frozen; the stale zone stays 400 s old. */
+function freshZones(): NearbyZoneOut[] {
+  const now = Date.now();
+  return MOCK_ZONES_BASE.map((z) => ({
+    ...z,
+    observed_at: z.data_state === "stale" ? new Date(now - 400000).toISOString() : new Date(now).toISOString(),
+  }));
+}
+
+// ---------------------------------------------------------
+// Loading-zone mocks (Day 2). Half-open [start, end) everywhere.
+// ---------------------------------------------------------
+
+const LOADING_ZONES_BASE: ZoneOut[] = [
+  {
+    id: "lz-1-old-market",
+    city_id: "city-bhubaneswar",
+    name: "Unit-1 Market Loading Bay",
+    kind: "loading",
+    centroid: { lat: 20.2698, lon: 85.8407 },
+    operating_schedule: { all: [["06:00", "11:00"], ["15:00", "21:00"]] },
+    crowd_thresholds_configured: true,
+    reservations_enabled: true,
+    capacity: 3,
+    is_active: true,
+  },
+  {
+    id: "lz-2-saheed-nagar",
+    city_id: "city-bhubaneswar",
+    name: "Saheed Nagar Delivery Dock",
+    kind: "mixed",
+    centroid: { lat: 20.2935, lon: 85.8512 },
+    operating_schedule: { all: [["08:00", "22:00"]] },
+    crowd_thresholds_configured: true,
+    reservations_enabled: true,
+    capacity: 3,
+    is_active: true,
+  },
+];
+
+function buildMockBays(zoneId: string, cats: VehicleCategory[]): BayOut[] {
+  return [1, 2, 3].map((n) => ({
+    id: `bay-${zoneId}-L${n}`,
+    facility_id: `fac-${zoneId}-1`,
+    code: `L${n}`,
+    bay_type: "loading" as const,
+    location: { lat: 20.27 + n * 0.0001, lon: 85.84 + n * 0.0001 },
+    permitted_vehicle_categories: cats,
+    restrictions: null,
+    out_of_service: n === 3,
+  }));
+}
+
+function overlapHalfOpen(aStart: string, aEnd: string, bStart: string, bEnd: string): boolean {
+  return new Date(aStart).getTime() < new Date(bEnd).getTime() && new Date(aEnd).getTime() > new Date(bStart).getTime();
+}
+
+const BLOCKING: ReservationStatus[] = ["pending", "confirmed", "checked_in", "in_progress"];
+
+function loadingOverlap(bayId: string, start: string, end: string, ignoreId?: string): boolean {
+  return mockLoadingReservations.some(
+    (r) => r.bay_id === bayId && r.id !== ignoreId && BLOCKING.includes(r.status) && overlapHalfOpen(r.start, r.end, start, end)
+  );
+}
+
+function mockLoadingSeed(): ReservationOut[] {
+  const t = new Date();
+  t.setMinutes(0, 0, 0);
+  const at = (h: number) => new Date(t.getTime() + h * 3600000).toISOString();
+  const mk = (id: string, bay: string, status: ReservationStatus, s: number, e: number): ReservationOut => ({
+    id,
+    reference: `LD-${id.toUpperCase()}`,
+    kind: "loading",
+    bay_id: bay,
+    status,
+    start: at(s),
+    end: at(e),
+    vehicle_category: "van",
+    business_id: "biz-demo",
+    delivery_info: { description: "Grocery restock", goods_type: "perishables", expected_arrival: at(s) },
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+    checked_in_at: null,
+    started_at: null,
+    completed_at: null,
+    cancelled_at: null,
+  });
+  return [
+    mk("d1", "bay-lz-1-old-market-L1", "confirmed", 1, 2),
+    mk("d2", "bay-lz-1-old-market-L2", "checked_in", 0, 1),
+  ];
+}
+
+const mockLoadingReservations: ReservationOut[] = mockLoadingSeed();
+
+function buildMockSlots(zoneId: string, query: RequestInitOptions["query"]): SlotOut[] {
+  const from = query?.from ? new Date(String(query.from)) : new Date();
+  const horizonMs = 8 * 3600000;
+  const stepMs = 30 * 60000;
+  const first = Math.ceil(from.getTime() / stepMs) * stepMs;
+  const out: SlotOut[] = [];
+  for (const bay of buildMockBays(zoneId, ["van", "truck"]).filter((b) => !b.out_of_service)) {
+    for (let t = first; t < first + horizonMs; t += stepMs) {
+      const s = new Date(t).toISOString();
+      const e = new Date(t + stepMs).toISOString();
+      if (!loadingOverlap(bay.id, s, e)) out.push({ bay_id: bay.id, start: s, end: e });
+    }
+  }
+  return out;
+}
+
+function createMockLoadingReservation(b: LoadingReservationCreate): ReservationOut {
+  const bays = buildMockBays(b.zone_id, ["van", "truck"]).filter((x) => !x.out_of_service && x.permitted_vehicle_categories.includes(b.vehicle_category));
+  const candidates = b.bay_id ? bays.filter((x) => x.id === b.bay_id) : bays;
+  const bay = candidates.find((x) => !loadingOverlap(x.id, b.start, b.end));
+  if (!bay) {
+    throw new ApiError(409, "BOOKING_OVERLAP", "Booking conflicts with an existing reservation for this slot.", { zone_id: b.zone_id });
+  }
+  const now = new Date().toISOString();
+  const res: ReservationOut = {
+    id: `lres-${Date.now()}`,
+    reference: `LD-${Math.random().toString(36).substring(2, 10).toUpperCase()}`,
+    kind: "loading",
+    bay_id: bay.id,
+    status: "confirmed",
+    start: b.start,
+    end: b.end,
+    vehicle_category: b.vehicle_category,
+    business_id: "biz-demo",
+    delivery_info: b.delivery_info,
+    created_at: now,
+    updated_at: now,
+    checked_in_at: null,
+    started_at: null,
+    completed_at: null,
+    cancelled_at: null,
+  };
+  mockLoadingReservations.unshift(res);
+  return res;
+}
+
 async function handleMockRequest<T>(path: string, options: RequestInitOptions): Promise<T> {
   // Simulate quick local network latency
   await new Promise((r) => setTimeout(r, 120));
+  const mockZonesData = freshZones();
 
   // 1. Auth routes
   if (path === "/auth/login") {
@@ -628,7 +766,7 @@ async function handleMockRequest<T>(path: string, options: RequestInitOptions): 
   }
 
   // 3. Zone details: /zones/{id}
-  if (path.startsWith("/zones/") && !path.includes("/live") && !path.includes("/facilities") && !path.includes("/bays")) {
+  if (path.startsWith("/zones/") && path !== "/zones/nearby" && !path.includes("/live") && !path.includes("/facilities") && !path.includes("/bays")) {
     const zoneId = path.split("/")[2];
     const match = mockZonesData.find((z) => z.zone.id === zoneId) || mockZonesData[0]!;
     return match.zone as unknown as T;
@@ -672,6 +810,14 @@ async function handleMockRequest<T>(path: string, options: RequestInitOptions): 
       },
     ];
     return fac as unknown as T;
+  }
+
+  // 5b. Zone bays: /zones/{id}/bays (permitted categories come from the server payload)
+  if (path.startsWith("/zones/") && path.endsWith("/bays")) {
+    const zoneId = path.split("/")[2] || "";
+    const zk = mockZonesData.find((z) => z.zone.id === zoneId)?.zone.kind ?? "parking";
+    const cats: VehicleCategory[] = zk === "parking" ? ["car", "two_wheeler"] : zk === "mixed" ? ["car", "two_wheeler", "van"] : ["van", "truck"];
+    return buildMockBays(zoneId, cats) as unknown as T;
   }
 
   // 6. Crowd info: /crowd/zones/{id}/current
@@ -846,6 +992,48 @@ async function handleMockRequest<T>(path: string, options: RequestInitOptions): 
 
     target.start = body.start;
     target.end = body.end;
+    target.updated_at = new Date().toISOString();
+    return target as unknown as T;
+  }
+
+  // 12. Loading zones (Day 2)
+  if (path === "/loading/zones") {
+    return LOADING_ZONES_BASE as unknown as T;
+  }
+  if (path.startsWith("/loading/zones/") && path.endsWith("/bays")) {
+    return buildMockBays(path.split("/")[3] || "", ["van", "truck"]) as unknown as T;
+  }
+  if (path.startsWith("/loading/zones/") && path.endsWith("/slots")) {
+    return buildMockSlots(path.split("/")[3] || "", options.query) as unknown as T;
+  }
+  if (path === "/loading/reservations") {
+    if (options.method === "POST") {
+      return createMockLoadingReservation(options.body as LoadingReservationCreate) as unknown as T;
+    }
+    return { items: mockLoadingReservations, total: mockLoadingReservations.length, limit: 50, offset: 0 } as unknown as T;
+  }
+  if (path.startsWith("/loading/reservations/") && path.endsWith("/status")) {
+    const target = mockLoadingReservations.find((r) => r.id === path.split("/")[3]);
+    if (!target) throw new ApiError(404, "NOT_FOUND", "Reservation not found");
+    const to = (options.body as { to_status: ReservationStatus }).to_status;
+    const nowIso = new Date().toISOString();
+    target.status = to;
+    target.updated_at = nowIso;
+    if (to === "checked_in") target.checked_in_at = nowIso;
+    if (to === "in_progress") target.started_at = nowIso;
+    if (to === "completed") target.completed_at = nowIso;
+    if (to === "cancelled") target.cancelled_at = nowIso;
+    return target as unknown as T;
+  }
+  if (path.startsWith("/loading/reservations/") && path.endsWith("/schedule")) {
+    const target = mockLoadingReservations.find((r) => r.id === path.split("/")[3]);
+    if (!target) throw new ApiError(404, "NOT_FOUND", "Reservation not found");
+    const b = options.body as { start: string; end: string };
+    if (loadingOverlap(target.bay_id, b.start, b.end, target.id)) {
+      throw new ApiError(409, "BOOKING_OVERLAP", "Booking conflicts with an existing reservation for this slot.");
+    }
+    target.start = b.start;
+    target.end = b.end;
     target.updated_at = new Date().toISOString();
     return target as unknown as T;
   }

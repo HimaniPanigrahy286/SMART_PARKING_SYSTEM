@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { CrowdLevel, DataState, Provenance, Reliability } from "../api/types";
 
@@ -21,11 +21,15 @@ export const SimulatedContext = createContext<SimulatedContextType>({
 export const SimulatedProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [simulatedCount, setSimulatedCount] = useState(0);
 
-  const incrementSimulated = () => setSimulatedCount((c) => c + 1);
-  const decrementSimulated = () => setSimulatedCount((c) => Math.max(0, c - 1));
+  const incrementSimulated = useCallback(() => setSimulatedCount((c) => c + 1), []);
+  const decrementSimulated = useCallback(() => setSimulatedCount((c) => Math.max(0, c - 1)), []);
+  const value = useMemo(
+    () => ({ simulatedCount, incrementSimulated, decrementSimulated }),
+    [simulatedCount, incrementSimulated, decrementSimulated]
+  );
 
   return (
-    <SimulatedContext.Provider value={{ simulatedCount, incrementSimulated, decrementSimulated }}>
+    <SimulatedContext.Provider value={value}>
       {children}
     </SimulatedContext.Provider>
   );
@@ -69,12 +73,13 @@ export const DataBadge: React.FC<DataBadgeProps> = ({
         decrementSimulated();
       };
     }
-  }, [provenance]);
+  }, [provenance, incrementSimulated, decrementSimulated]);
 
   // Format observed time relative text if provided
   const formatObserved = (iso: string): string => {
     try {
       const diffSec = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
+      if (diffSec < 0) return "just now";
       if (diffSec < 60) return `${diffSec}s ago`;
       if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
       return `${Math.floor(diffSec / 3600)}h ago`;

@@ -13,12 +13,19 @@ import { api, describeApiError } from "../api/client";
 import { LatLon, RecommendationItem, RecommendationOut, VehicleCategory } from "../api/types";
 import { ArrivalTimeSelector } from "../components/ArrivalTimeSelector";
 import { CrowdChip, DataBadge } from "../components/DataBadge";
+import { formatIstRange } from "../utils/time";
+
+const CATEGORIES: { key: VehicleCategory; label: string }[] = [
+  { key: "car", label: "Car" },
+  { key: "two_wheeler", label: "Two-wheeler" },
+  { key: "van", label: "Van" },
+];
 
 export function InsightsScreen({ navigation }: { navigation: any }): JSX.Element {
   const [origin] = useState<LatLon>({ lat: 20.2961, lon: 85.8245 });
   const [arrival, setArrival] = useState<string | null>(null);
   const [useTravelTime, setUseTravelTime] = useState<boolean>(true);
-  const [category] = useState<VehicleCategory>("car");
+  const [category, setCategory] = useState<VehicleCategory>("car");
 
   const [recommendations, setRecommendations] = useState<RecommendationOut | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -48,13 +55,15 @@ export function InsightsScreen({ navigation }: { navigation: any }): JSX.Element
     }
   }, [origin.lat, origin.lon, category, arrival, useTravelTime]);
 
+  // Input changes (category, arrival, travel toggle) show the spinner; pull-to-refresh does not.
   useEffect(() => {
-    fetchRecommendations();
+    setLoading(true);
+    void fetchRecommendations();
   }, [fetchRecommendations]);
 
   const renderItem = ({ item }: { item: RecommendationItem }) => {
-    const probPercent =
-      item.probability !== null ? `${Math.round(item.probability * 100)}%` : "—";
+    const hasProb = item.probability !== null;
+    const probPercent = hasProb ? `${Math.round((item.probability as number) * 100)}%` : "N/A";
 
     return (
       <TouchableOpacity
@@ -69,13 +78,14 @@ export function InsightsScreen({ navigation }: { navigation: any }): JSX.Element
           <View style={{ flex: 1, marginLeft: 10 }}>
             <Text style={styles.zoneName}>{item.zone.name}</Text>
             <Text style={styles.subText}>
-              📍 {item.distance_m ? `${Math.round(item.distance_m)}m` : ""}{" "}
-              {item.travel_time_s ? `• ~${Math.round(item.travel_time_s / 60)} min drive` : ""}
+              📍 {item.distance_m !== null ? `${Math.round(item.distance_m)} m` : "Distance unknown"}
+              {item.travel_time_s !== null ? ` • ~${Math.round(item.travel_time_s / 60)} min drive` : ""}
             </Text>
+            <Text style={styles.subText}>Score {item.score.toFixed(2)}</Text>
           </View>
           <View style={styles.probBadge}>
             <Text style={styles.probText}>{probPercent}</Text>
-            <Text style={styles.probLabel}>Chance</Text>
+            <Text style={styles.probLabel}>{hasProb ? "Chance" : "Estimate unavailable"}</Text>
           </View>
         </View>
 
@@ -97,6 +107,19 @@ export function InsightsScreen({ navigation }: { navigation: any }): JSX.Element
   return (
     <View style={styles.container}>
       <View style={styles.controlsSection}>
+        <View style={styles.catRow}>
+          {CATEGORIES.map((c) => (
+            <TouchableOpacity
+              key={c.key}
+              style={[styles.catBtn, category === c.key && styles.catBtnActive]}
+              onPress={() => setCategory(c.key)}
+              activeOpacity={0.7}
+            >
+              <Text style={[styles.catText, category === c.key && styles.catTextActive]}>{c.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
         <ArrivalTimeSelector value={arrival} onChange={setArrival} />
 
         <View style={styles.toggleRow}>
@@ -109,6 +132,16 @@ export function InsightsScreen({ navigation }: { navigation: any }): JSX.Element
           />
         </View>
       </View>
+
+      {recommendations && recommendations.status !== "ok" && (
+        <View style={styles.errorBox}>
+          <Text style={styles.errorText}>
+            {recommendations.status === "unavailable"
+              ? "Estimates unavailable: not enough data for reliable recommendations."
+              : "Low reliability: treat these estimates with caution."}
+          </Text>
+        </View>
+      )}
 
       {error && (
         <View style={styles.errorBox}>
@@ -144,15 +177,12 @@ export function InsightsScreen({ navigation }: { navigation: any }): JSX.Element
                 <View style={styles.windowsRow}>
                   {recommendations.best_windows.map((w, idx) => (
                     <View key={idx} style={styles.windowCard}>
-                      <Text style={styles.windowTime}>
-                        {new Date(w.start).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} -{" "}
-                        {new Date(w.end).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                      </Text>
+                      <Text style={styles.windowTime}>{formatIstRange(w.start, w.end)} IST</Text>
                       <View style={{ marginTop: 4 }}>
                         <CrowdChip level={w.crowd_level} />
                       </View>
                       <Text style={styles.windowProb}>
-                        {w.probability !== null ? `${Math.round(w.probability * 100)}% Free` : "High"}
+                        {w.probability !== null ? `${Math.round(w.probability * 100)}% Free` : "Estimate unavailable"}
                       </Text>
                     </View>
                   ))}
@@ -172,6 +202,11 @@ export function InsightsScreen({ navigation }: { navigation: any }): JSX.Element
 }
 
 const styles = StyleSheet.create({
+  catRow: { flexDirection: "row", gap: 8, marginTop: 8 },
+  catBtn: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 16, backgroundColor: "#1E293B", borderWidth: 1, borderColor: "#334155" },
+  catBtnActive: { backgroundColor: "#0284C7", borderColor: "#38BDF8" },
+  catText: { color: "#CBD5E1", fontSize: 12, fontWeight: "600" },
+  catTextActive: { color: "#FFFFFF", fontWeight: "800" },
   container: {
     flex: 1,
     backgroundColor: "#0F172A",
