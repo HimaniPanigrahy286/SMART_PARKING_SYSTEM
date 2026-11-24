@@ -3,9 +3,11 @@ import { Routes, Route, Navigate, Outlet, NavLink, useLocation } from "react-rou
 import { useAuth } from "./auth/AuthContext";
 import { RequireRole } from "./auth/RequireRole";
 import { SimulatedContext, DataBadge } from "./components/DataBadge";
-import { ZoneMap } from "./components/ZoneMap";
 import { USE_MOCK, describeApiError } from "./api/client";
-import { MOCK_ZONES, MOCK_LIVE } from "./api/mock";
+import OverviewPage from "./municipal/OverviewPage";
+import LiveZonesPage from "./municipal/LiveZonesPage";
+import DevicesPage from "./field/DevicesPage";
+import MaintenancePage from "./field/MaintenancePage";
 import type { Role, RegisterBody } from "./api/types";
 
 // --- Layout with Role-based Navigation & Simulated Data Banner ---
@@ -487,65 +489,7 @@ function RegisterPage(): JSX.Element {
   );
 }
 
-// --- Placeholder & View Pages for Day 1 Testing ---
-function MunicipalOverviewPlaceholder(): JSX.Element {
-  const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
-
-  return (
-    <div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
-        <div>
-          <h1 style={{ margin: "0 0 0.25rem 0", fontSize: "1.5rem", color: "#0f172a" }}>Municipal Overview</h1>
-          <p style={{ margin: 0, color: "#64748b", fontSize: "0.875rem" }}>City-wide smart parking & traffic status (Bhubaneswar)</p>
-        </div>
-        <DataBadge dataState="live" provenance="simulated" observedAt={new Date().toISOString()} />
-      </div>
-
-      <div style={{ marginBottom: "1.5rem" }}>
-        <h3 style={{ fontSize: "1.1rem", marginBottom: "0.5rem" }}>Active Parking Zones (OSM Map)</h3>
-        <ZoneMap
-          zones={MOCK_ZONES}
-          live={MOCK_LIVE}
-          selectedId={selectedZoneId}
-          onSelect={(id) => setSelectedZoneId(id)}
-          height="400px"
-        />
-      </div>
-
-      <div style={{ border: "1px solid #e2e8f0", borderRadius: "8px", padding: "1rem", backgroundColor: "#f8fafc" }}>
-        <h4 style={{ margin: "0 0 0.5rem 0" }}>Zone Telemetry Summary</h4>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: "1rem" }}>
-          {MOCK_ZONES.map((zone) => {
-            const live = MOCK_LIVE[zone.id];
-            return (
-              <div
-                key={zone.id}
-                onClick={() => setSelectedZoneId(zone.id)}
-                style={{
-                  padding: "0.75rem",
-                  backgroundColor: "#ffffff",
-                  borderRadius: "6px",
-                  border: selectedZoneId === zone.id ? "2px solid #2563eb" : "1px solid #cbd5e1",
-                  cursor: "pointer",
-                }}
-              >
-                <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>{zone.name}</div>
-                <div style={{ fontSize: "0.8rem", color: "#64748b", margin: "0.25rem 0" }}>Kind: {zone.kind} | Capacity: {zone.capacity}</div>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "0.5rem" }}>
-                  <span style={{ fontSize: "0.85rem" }}>
-                    Available: {live?.available_bays !== null && live?.available_bays !== undefined ? live.available_bays : "—"}
-                  </span>
-                  <DataBadge dataState={live?.data_state} provenance={live?.provenance} compact />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-}
-
+// --- Placeholder & View Pages for Testing ---
 function PagePlaceholder({ title, note }: { title: string; note: string }): JSX.Element {
   return (
     <div>
@@ -592,7 +536,7 @@ export default function App(): JSX.Element {
           path="/municipal/overview"
           element={
             <RequireRole roles={["municipal_admin", "system_admin"]}>
-              <MunicipalOverviewPlaceholder />
+              <OverviewPage />
             </RequireRole>
           }
         />
@@ -600,7 +544,7 @@ export default function App(): JSX.Element {
           path="/municipal/live"
           element={
             <RequireRole roles={["municipal_admin", "system_admin"]}>
-              <PagePlaceholder title="Live Zones" note="Municipal Live Zones Bay Inspector (Day 2)" />
+              <LiveZonesPage />
             </RequireRole>
           }
         />
@@ -650,7 +594,7 @@ export default function App(): JSX.Element {
           path="/field/devices"
           element={
             <RequireRole roles={["field_operator", "system_admin"]}>
-              <PagePlaceholder title="Field Devices" note="Camera Registration & ROI Mapping (Day 4)" />
+              <DevicesPage />
             </RequireRole>
           }
         />
@@ -658,7 +602,7 @@ export default function App(): JSX.Element {
           path="/field/maintenance"
           element={
             <RequireRole roles={["field_operator", "system_admin"]}>
-              <PagePlaceholder title="Maintenance" note="Maintenance Events & Troubleshooting (Day 4)" />
+              <MaintenancePage />
             </RequireRole>
           }
         />
