@@ -6,6 +6,10 @@ import { SimulatedContext, DataBadge } from "./components/DataBadge";
 import { USE_MOCK, describeApiError } from "./api/client";
 import OverviewPage from "./municipal/OverviewPage";
 import LiveZonesPage from "./municipal/LiveZonesPage";
+import CrowdAnalyticsPage from "./municipal/CrowdAnalyticsPage";
+import PredictivePage from "./municipal/PredictivePage";
+import OperationsPage from "./municipal/OperationsPage";
+import ReportsPage from "./municipal/ReportsPage";
 import DevicesPage from "./field/DevicesPage";
 import MaintenancePage from "./field/MaintenancePage";
 import type { Role, RegisterBody } from "./api/types";
@@ -552,7 +556,7 @@ export default function App(): JSX.Element {
           path="/municipal/crowd"
           element={
             <RequireRole roles={["municipal_admin", "system_admin"]}>
-              <PagePlaceholder title="Crowd Analytics" note="Crowd & Traffic Analytics (Day 3)" />
+              <CrowdAnalyticsPage />
             </RequireRole>
           }
         />
@@ -560,7 +564,7 @@ export default function App(): JSX.Element {
           path="/municipal/predictive"
           element={
             <RequireRole roles={["municipal_admin", "system_admin"]}>
-              <PagePlaceholder title="Predictive Analytics" note="Demand Forecasts & Model Registry (Day 3)" />
+              <PredictivePage />
             </RequireRole>
           }
         />
@@ -568,7 +572,7 @@ export default function App(): JSX.Element {
           path="/municipal/operations"
           element={
             <RequireRole roles={["municipal_admin", "system_admin"]}>
-              <PagePlaceholder title="Operations" note="Camera Health & Manual Bay Overrides (Day 3)" />
+              <OperationsPage />
             </RequireRole>
           }
         />
@@ -576,7 +580,7 @@ export default function App(): JSX.Element {
           path="/municipal/reports"
           element={
             <RequireRole roles={["municipal_admin", "system_admin"]}>
-              <PagePlaceholder title="Reports" note="Operational CSV/JSON Reports (Day 4)" />
+              <ReportsPage />
             </RequireRole>
           }
         />
