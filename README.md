@@ -24,6 +24,10 @@ ParkSMART is configured via environment variables. Copy `.env.example` to `.env`
 
 > All occupancy, crowd and forecast values produced by simulator/ are SIMULATED. No local Bhubaneswar data has been collected or used for training.
 
+## YOLO26 Licensing Notice
+
+> **Decision Pending**: YOLO26 is released under AGPL-3.0 or an Enterprise commercial license. The ParkSMART team has not finalized whether to adopt AGPL-3.0 (with its corresponding network-use copyleft obligations) or purchase an Enterprise commercial license prior to any physical deployment. The licensing choice remains **decision pending**. Model weights belong under `/models` and must be mounted read-only. No model accuracy is claimed for Bhubaneswar.
+
 ## Repo map
 
 - **backend**: FastAPI application providing core REST APIs, database models, migrations, and WebSocket feeds.

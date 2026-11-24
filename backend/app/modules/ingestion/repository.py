@@ -290,3 +290,155 @@ async def insert_device_health_event(
         res = db.insert_device_health_event(camera_id, state, detail, observed_at)
         if asyncio.iscoroutine(res):
             await res
+
+
+async def list_stale_or_silent_cameras(
+    db: Any,
+    threshold_dt: datetime,
+) -> list[Any]:
+    """
+    Returns active cameras whose status is 'online' or 'degraded' and whose
+    last_seen_at is NULL or older than threshold_dt.
+    SQL: SELECT * FROM camera WHERE is_active = TRUE AND status IN ('online', 'degraded')
+         AND (last_seen_at IS NULL OR last_seen_at < :threshold_dt);
+    """
+    if db is None:
+        return []
+
+    if hasattr(db, "list_stale_or_silent_cameras"):
+        res = db.list_stale_or_silent_cameras(threshold_dt)
+        if asyncio.iscoroutine(res):
+            return await res
+        return res
+
+    return []
+
+
+async def get_camera_for_update(
+    db: Any,
+    camera_id: uuid.UUID | str,
+) -> Any | None:
+    """
+    Fetches camera row with row-level lock.
+    SQL: SELECT * FROM camera WHERE id = :camera_id FOR UPDATE SKIP LOCKED;
+    """
+    if db is None:
+        return None
+
+    cid = uuid.UUID(str(camera_id))
+    if hasattr(db, "get_camera_for_update"):
+        res = db.get_camera_for_update(cid)
+        if asyncio.iscoroutine(res):
+            return await res
+        return res
+
+    return await get_camera(db, cid)
+
+
+async def get_open_maintenance(
+    db: Any,
+    camera_id: uuid.UUID | str,
+    kind: str | None = None,
+) -> Any | None:
+    """
+    Returns an open maintenance event for the given camera, if any.
+    SQL: SELECT * FROM maintenance_event WHERE camera_id = :camera_id AND resolved_at IS NULL
+         AND (:kind IS NULL OR kind = :kind) LIMIT 1;
+    """
+    if db is None:
+        return None
+
+    cid = uuid.UUID(str(camera_id))
+    if hasattr(db, "get_open_maintenance"):
+        res = db.get_open_maintenance(cid, kind)
+        if asyncio.iscoroutine(res):
+            return await res
+        return res
+
+    return None
+
+
+async def open_maintenance(
+    db: Any,
+    *,
+    camera_id: uuid.UUID,
+    zone_id: uuid.UUID | None,
+    kind: str,
+    description: str,
+    opened_at: datetime,
+    opened_by: uuid.UUID | None = None,
+) -> Any:
+    """
+    Inserts a new open maintenance event.
+    SQL: INSERT INTO maintenance_event (id, camera_id, zone_id, kind, description, opened_at, opened_by)
+         VALUES (:id, :camera_id, :zone_id, :kind, :description, :opened_at, :opened_by)
+         RETURNING *;
+    """
+    if db is None:
+        return None
+
+    if hasattr(db, "open_maintenance"):
+        res = db.open_maintenance(
+            camera_id=camera_id,
+            zone_id=zone_id,
+            kind=kind,
+            description=description,
+            opened_at=opened_at,
+            opened_by=opened_by,
+        )
+        if asyncio.iscoroutine(res):
+            return await res
+        return res
+
+    return None
+
+
+async def resolve_maintenance(
+    db: Any,
+    *,
+    camera_id: uuid.UUID,
+    kind: str | None = None,
+    resolved_at: datetime,
+    resolved_by: uuid.UUID | None = None,
+) -> int:
+    """
+    Resolves open maintenance events for the camera.
+    SQL: UPDATE maintenance_event SET resolved_at = :resolved_at, resolved_by = :resolved_by
+         WHERE camera_id = :camera_id AND resolved_at IS NULL AND (:kind IS NULL OR kind = :kind);
+    """
+    if db is None:
+        return 0
+
+    if hasattr(db, "resolve_maintenance"):
+        res = db.resolve_maintenance(
+            camera_id=camera_id,
+            kind=kind,
+            resolved_at=resolved_at,
+            resolved_by=resolved_by,
+        )
+        if asyncio.iscoroutine(res):
+            return await res
+        return res
+
+    return 0
+
+
+async def get_newest_occupancy_event_ts(
+    db: Any,
+    camera_id: uuid.UUID | str,
+) -> datetime | None:
+    """
+    Returns the newest observed_at timestamp for a camera from occupancy_event.
+    SQL: SELECT MAX(observed_at) FROM occupancy_event WHERE camera_id = :camera_id;
+    """
+    if db is None:
+        return None
+
+    cid = uuid.UUID(str(camera_id))
+    if hasattr(db, "get_newest_occupancy_event_ts"):
+        res = db.get_newest_occupancy_event_ts(cid)
+        if asyncio.iscoroutine(res):
+            return await res
+        return res
+
+    return None

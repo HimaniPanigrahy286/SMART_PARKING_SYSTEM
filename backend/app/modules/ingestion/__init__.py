@@ -3,6 +3,7 @@ ParkSMART - Ingestion Module Package (M2 Ownership)
 """
 
 from app.modules.ingestion.dedup import RecentMessageCache, cache
+from app.modules.ingestion.health_monitor import CHECK_INTERVAL_S, HealthMonitor
 from app.modules.ingestion.mqtt_consumer import (
     BACKOFF_STEPS_S,
     MAX_PAYLOAD_BYTES,
@@ -40,6 +41,9 @@ __all__ = [
     # Dedup
     "RecentMessageCache",
     "cache",
+    # Health Monitor
+    "HealthMonitor",
+    "CHECK_INTERVAL_S",
     # Mqtt Consumer
     "MqttConsumer",
     "TOPIC_FILTERS",

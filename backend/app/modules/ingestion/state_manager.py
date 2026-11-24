@@ -27,6 +27,7 @@ class ApplyResult:
     applied: list[uuid.UUID] = field(default_factory=list)
     stale: list[uuid.UUID] = field(default_factory=list)
     duplicates: list[uuid.UUID] = field(default_factory=list)
+    events: list[dict[str, Any]] = field(default_factory=list)
 
 
 def derive_data_state(
@@ -178,7 +179,14 @@ async def apply_occupancy(
     camera_id = getattr(camera, "id", None)
 
     # 2. Process readings
-    for bid, state, conf in validated.readings:
+    cam_config = getattr(camera, "config", {}) or {}
+    conf_threshold = float(cam_config.get("conf_threshold", 0.5))
+    zone_id = getattr(camera, "zone_id", None)
+
+    for bid, raw_state, conf in validated.readings:
+        # Invariant 3: Convert readings below confidence threshold to "unknown" (never store as free)
+        state = "unknown" if conf < conf_threshold else raw_state
+
         status, _ = await apply_bay_reading(
             db,
             bay_id=bid,
@@ -194,6 +202,17 @@ async def apply_occupancy(
 
         if status == "applied":
             result.applied.append(bid)
+            result.events.append({
+                "event": "bay_changed",
+                "data": {
+                    "bay_id": str(bid),
+                    "camera_id": str(camera_id) if camera_id else None,
+                    "zone_id": str(zone_id) if zone_id else None,
+                    "state": state,
+                    "confidence": conf,
+                    "observed_at": validated.observed_at.isoformat(),
+                },
+            })
         elif status == "stale":
             result.stale.append(bid)
         elif status == "duplicate":
@@ -229,15 +248,18 @@ async def touch_camera(
     current_status = getattr(camera, "status", "online")
 
     new_status = current_status
-    if current_status == "provisioned":
+    if current_status in ("provisioned", "offline"):
         new_status = "online"
+        reason = "telemetry_resumed" if current_status == "offline" else "first_telemetry"
         await repo.insert_device_health_event(
             db,
             cam_id,
             new_status,
-            {"reason": "first_telemetry"},
+            {"reason": reason},
             capped_seen_at,
         )
+        if current_status == "offline":
+            await repo.resolve_maintenance(db, camera_id=cam_id, kind=None, resolved_at=capped_seen_at)
 
     await repo.set_camera_state(db, cam_id, new_status, capped_seen_at)
     if hasattr(camera, "last_seen_at"):
@@ -280,5 +302,7 @@ async def apply_health(
         await repo.set_camera_state(db, cam_id, new_state, observed_at)
         if hasattr(camera, "status"):
             camera.status = new_state
+        if new_state in ("online", "degraded") and current_status == "offline":
+            await repo.resolve_maintenance(db, camera_id=cam_id, kind=None, resolved_at=observed_at)
 
     return status_changed

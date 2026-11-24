@@ -254,6 +254,20 @@ class MqttConsumer:
                 else:
                     session.commit()
 
+            # Publish realtime events only after database transaction commits
+            if self.hub is not None and result and result.events:
+                zone_channel = f"zone:{zone_id}" if zone_id else "system"
+                for ev in result.events:
+                    try:
+                        ev_name = ev.get("event", "update")
+                        ev_data = ev.get("data", {})
+                        if hasattr(self.hub, "publish"):
+                            res_pub = self.hub.publish(zone_channel, ev_name, ev_data)
+                            if asyncio.iscoroutine(res_pub):
+                                await res_pub
+                    except Exception as pub_err:
+                        logger.error("Failed to publish event to hub: %s", pub_err)
+
             return result
 
         except IngestRejected as e:
