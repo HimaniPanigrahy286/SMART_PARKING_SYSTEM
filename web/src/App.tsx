@@ -2,7 +2,7 @@ import React, { useState, useContext } from "react";
 import { Routes, Route, Navigate, Outlet, NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "./auth/AuthContext";
 import { RequireRole } from "./auth/RequireRole";
-import { SimulatedContext, DataBadge } from "./components/DataBadge";
+import { SimulatedContext } from "./components/DataBadge";
 import { USE_MOCK, describeApiError } from "./api/client";
 import OverviewPage from "./municipal/OverviewPage";
 import LiveZonesPage from "./municipal/LiveZonesPage";
@@ -13,6 +13,8 @@ import ReportsPage from "./municipal/ReportsPage";
 import ZoneAdminPage from "./municipal/ZoneAdminPage";
 import DevicesPage from "./field/DevicesPage";
 import MaintenancePage from "./field/MaintenancePage";
+import BookingsPage from "./business/BookingsPage";
+import LoadingZonesPage from "./business/LoadingZonesPage";
 import type { Role, RegisterBody } from "./api/types";
 
 // --- Role-based Home Path Helper ---
@@ -511,18 +513,6 @@ function RegisterPage(): JSX.Element {
 }
 
 // --- Placeholder & View Pages for Testing ---
-function PagePlaceholder({ title, note }: { title: string; note: string }): JSX.Element {
-  return (
-    <div>
-      <h1 style={{ fontSize: "1.5rem", color: "#0f172a", marginBottom: "0.5rem" }}>{title}</h1>
-      <p style={{ color: "#64748b" }}>{note}</p>
-      <div style={{ marginTop: "1rem" }}>
-        <DataBadge dataState="live" provenance="simulated" />
-      </div>
-    </div>
-  );
-}
-
 function ForbiddenPage(): JSX.Element {
   return (
     <div style={{ padding: "3rem", textAlign: "center" }}>
@@ -639,7 +629,7 @@ export default function App(): JSX.Element {
           path="/business/bookings"
           element={
             <RequireRole roles={["business_operator"]}>
-              <PagePlaceholder title="Commercial Bookings" note="Business Loading Bookings (Day 2)" />
+              <BookingsPage />
             </RequireRole>
           }
         />
@@ -647,7 +637,7 @@ export default function App(): JSX.Element {
           path="/business/loading-zones"
           element={
             <RequireRole roles={["business_operator"]}>
-              <PagePlaceholder title="Loading Zones" note="Commercial Loading Discovery & Reservation (Day 2)" />
+              <LoadingZonesPage />
             </RequireRole>
           }
         />

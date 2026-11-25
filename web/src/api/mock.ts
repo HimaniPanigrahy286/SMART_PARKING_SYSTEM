@@ -40,6 +40,14 @@ import type {
   LatLon,
   CrowdThresholds,
   ReservationRules,
+  BayOut,
+  LoadingReservationCreate,
+  ReservationOut,
+  ReservationReschedule,
+  ReservationStatus,
+  StatusUpdate,
+  SlotOut,
+  VehicleCategory,
 } from "./types";
 
 export interface MockRequestContext {
@@ -347,6 +355,159 @@ export const MOCK_AUDIT: AuditOut[] = [
     created_at: "2026-02-01T10:00:00Z",
   },
 ];
+
+// ==========================================
+// LOADING RESERVATIONS IN-MEMORY STATE
+// ==========================================
+export const LOADING_BLOCKING_STATUSES: ReservationStatus[] = [
+  "pending",
+  "confirmed",
+  "checked_in",
+  "in_progress",
+];
+
+export function loadingOverlaps(
+  aStart: string,
+  aEnd: string,
+  bStart: string,
+  bEnd: string
+): boolean {
+  return (
+    new Date(aStart).getTime() < new Date(bEnd).getTime() &&
+    new Date(aEnd).getTime() > new Date(bStart).getTime()
+  );
+}
+
+export function makeLoadingRef(): string {
+  return "LD-" + Math.random().toString(36).slice(2, 8).toUpperCase();
+}
+
+export const LOADING_STATUS_NEXT: Partial<
+  Record<ReservationStatus, ReservationStatus[]>
+> = {
+  confirmed: ["checked_in", "cancelled"],
+  checked_in: ["in_progress", "cancelled"],
+  in_progress: ["completed"],
+  pending: ["confirmed", "cancelled"],
+};
+
+export const MOCK_LOADING_RESERVATIONS: ReservationOut[] = (() => {
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  const mk = (
+    id: string,
+    ref: string,
+    bayId: string,
+    status: ReservationStatus,
+    startH: number,
+    endH: number,
+    bizId: string,
+    desc: string,
+    goods: string
+  ): ReservationOut => ({
+    id,
+    reference: ref,
+    kind: "loading",
+    bay_id: bayId,
+    status,
+    start: new Date(
+      `${today}T${String(startH).padStart(2, "0")}:00:00Z`
+    ).toISOString(),
+    end: new Date(
+      `${today}T${String(endH).padStart(2, "0")}:00:00Z`
+    ).toISOString(),
+    vehicle_category: "van",
+    business_id: bizId,
+    delivery_info: {
+      description: desc,
+      goods_type: goods,
+      expected_arrival: new Date(
+        `${today}T${String(startH).padStart(2, "0")}:00:00Z`
+      ).toISOString(),
+    },
+    created_at: now.toISOString(),
+    updated_at: now.toISOString(),
+    checked_in_at:
+      status === "checked_in" ||
+      status === "in_progress" ||
+      status === "completed"
+        ? now.toISOString()
+        : null,
+    started_at:
+      status === "in_progress" || status === "completed"
+        ? now.toISOString()
+        : null,
+    completed_at: status === "completed" ? now.toISOString() : null,
+    cancelled_at: status === "cancelled" ? now.toISOString() : null,
+  });
+
+  return [
+    mk(
+      "lres-001",
+      "LD-SEED01",
+      "c0000001-0000-4000-8000-000000000001",
+      "confirmed",
+      9,
+      10,
+      "b1000000-0000-4000-8000-000000000001",
+      "Vegetable restock",
+      "perishables"
+    ),
+    mk(
+      "lres-002",
+      "LD-SEED02",
+      "c0000002-0000-4000-8000-000000000002",
+      "checked_in",
+      10,
+      11,
+      "b1000000-0000-4000-8000-000000000001",
+      "Hardware delivery",
+      "building material"
+    ),
+    mk(
+      "lres-003",
+      "LD-SEED03",
+      "b0000002-0000-4000-8000-000000000002",
+      "confirmed",
+      11,
+      12,
+      "b2000000-0000-4000-8000-000000000002",
+      "Packaged snacks",
+      "FMCG"
+    ),
+    mk(
+      "lres-004",
+      "LD-SEED04",
+      "c0000001-0000-4000-8000-000000000001",
+      "completed",
+      7,
+      8,
+      "b1000000-0000-4000-8000-000000000001",
+      "Dairy drop",
+      "perishables"
+    ),
+    mk(
+      "lres-005",
+      "LD-SEED05",
+      "b0000002-0000-4000-8000-000000000002",
+      "cancelled",
+      14,
+      15,
+      "b2000000-0000-4000-8000-000000000002",
+      "Furniture pickup",
+      "furniture"
+    ),
+  ];
+})();
+
+function getZoneIdForBay(bayId: string): string | null {
+  for (const [zId, baysList] of Object.entries(MOCK_BAYS)) {
+    if (baysList.some((b) => b.bay.id === bayId)) {
+      return zId;
+    }
+  }
+  return null;
+}
 
 export const MOCK_ZONES: ZoneOut[] = [
   {
@@ -2463,6 +2624,357 @@ export async function handleMockRequest<T>(
       provenance: "simulated",
     };
     return table as T;
+  }
+
+  // ==========================================
+  // LOADING ZONE ENDPOINTS
+  // ==========================================
+
+  // GET /loading/zones -> list[ZoneOut]
+  if (safePath === "/loading/zones" && method === "GET") {
+    const loadingZones = MOCK_ZONES.filter(
+      (z) => z.kind === "loading" || z.kind === "mixed"
+    );
+    return loadingZones as T;
+  }
+
+  // GET /loading/zones/:id/bays OR GET /loading/bays -> list[BayOut]
+  const loadingZoneBaysMatch = safePath.match(/^\/loading\/zones\/([^/]+)\/bays$/);
+  if ((loadingZoneBaysMatch || safePath === "/loading/bays") && method === "GET") {
+    const zoneId = loadingZoneBaysMatch
+      ? (loadingZoneBaysMatch[1] ?? "")
+      : (query.zone_id ?? "");
+    const startStr = query.start ? String(query.start) : "";
+    const endStr = query.end ? String(query.end) : "";
+    const category = query.vehicle_category
+      ? (String(query.vehicle_category) as VehicleCategory)
+      : null;
+
+    const zoneBaysList = MOCK_BAYS[zoneId] ?? [];
+    const loadingBays = zoneBaysList
+      .filter((bws) => bws.bay.bay_type === "loading" && !bws.bay.out_of_service)
+      .filter(
+        (bws) => !category || bws.bay.permitted_vehicle_categories.includes(category)
+      )
+      .filter((bws) => {
+        if (!startStr || !endStr) return true;
+        const hasConflict = MOCK_LOADING_RESERVATIONS.some(
+          (r) =>
+            r.bay_id === bws.bay.id &&
+            LOADING_BLOCKING_STATUSES.includes(r.status) &&
+            loadingOverlaps(r.start, r.end, startStr, endStr)
+        );
+        return !hasConflict;
+      })
+      .map((bws) => bws.bay as BayOut);
+    return loadingBays as T;
+  }
+
+  // GET /loading/zones/:id/slots OR GET /loading/slots -> list[SlotOut]
+  const loadingZoneSlotsMatch = safePath.match(
+    /^\/loading\/zones\/([^/]+)\/slots$/
+  );
+  if (
+    (loadingZoneSlotsMatch || safePath === "/loading/slots") &&
+    method === "GET"
+  ) {
+    const zoneId = loadingZoneSlotsMatch
+      ? (loadingZoneSlotsMatch[1] ?? "")
+      : query.zone_id
+      ? String(query.zone_id)
+      : "";
+    const durationMin = query.duration_min ? Number(query.duration_min) : 60;
+    const dateStr = query.date
+      ? String(query.date)
+      : new Date().toISOString().slice(0, 10);
+    const category = query.vehicle_category
+      ? (String(query.vehicle_category) as VehicleCategory)
+      : null;
+
+    const zoneBaysList = MOCK_BAYS[zoneId] ?? [];
+    const eligibleBays = zoneBaysList
+      .filter((bws) => bws.bay.bay_type === "loading" && !bws.bay.out_of_service)
+      .filter(
+        (bws) => !category || bws.bay.permitted_vehicle_categories.includes(category)
+      )
+      .map((bws) => bws.bay);
+
+    const slots: SlotOut[] = [];
+    const maxHour = Math.max(8, 20 - Math.ceil(durationMin / 60));
+    for (let h = 8; h <= maxHour; h++) {
+      const slotStart = new Date(
+        `${dateStr}T${String(h).padStart(2, "0")}:00:00Z`
+      ).toISOString();
+      const slotEnd = new Date(
+        new Date(slotStart).getTime() + durationMin * 60000
+      ).toISOString();
+      for (const bay of eligibleBays) {
+        const hasConflict = MOCK_LOADING_RESERVATIONS.some(
+          (r) =>
+            r.bay_id === bay.id &&
+            LOADING_BLOCKING_STATUSES.includes(r.status) &&
+            loadingOverlaps(r.start, r.end, slotStart, slotEnd)
+        );
+        if (!hasConflict) {
+          slots.push({ bay_id: bay.id, start: slotStart, end: slotEnd });
+          break;
+        }
+      }
+    }
+    return slots as T;
+  }
+
+  // GET /loading/reservations -> Page[ReservationOut]
+  // POST /loading/reservations -> ReservationOut (201)
+  if (safePath === "/loading/reservations") {
+    if (method === "POST") {
+      const body = init?.body as LoadingReservationCreate;
+      if (!body) {
+        throw {
+          status: 422,
+          code: "VALIDATION_ERROR",
+          message: "Request body required.",
+          details: null,
+          requestId: "mock-lr-422",
+        };
+      }
+      if (new Date(body.end).getTime() <= new Date(body.start).getTime()) {
+        throw {
+          status: 422,
+          code: "VALIDATION_ERROR",
+          message: "end must be after start.",
+          details: null,
+          requestId: "mock-lr-422b",
+        };
+      }
+
+      // Collect candidate bays in the zone with bay_type=loading
+      const zoneBaysList = MOCK_BAYS[body.zone_id] ?? [];
+      const candidates = zoneBaysList
+        .filter((bws) => bws.bay.bay_type === "loading" && !bws.bay.out_of_service)
+        .filter((bws) =>
+          bws.bay.permitted_vehicle_categories.includes(body.vehicle_category)
+        )
+        .filter((bws) => !body.bay_id || bws.bay.id === body.bay_id)
+        .map((bws) => bws.bay as BayOut)
+        .sort((a, b) => a.code.localeCompare(b.code));
+
+      const freeBay = candidates.find(
+        (bay) =>
+          !MOCK_LOADING_RESERVATIONS.some(
+            (r) =>
+              r.bay_id === bay.id &&
+              LOADING_BLOCKING_STATUSES.includes(r.status) &&
+              loadingOverlaps(r.start, r.end, body.start, body.end)
+          )
+      );
+
+      if (!freeBay) {
+        throw {
+          status: 409,
+          code: "BOOKING_OVERLAP",
+          message: "No bay is free for that time — choose another slot.",
+          details: null,
+          requestId: "mock-lr-409",
+        };
+      }
+
+      const now = new Date().toISOString();
+      const bizId = query.business_id
+        ? String(query.business_id)
+        : (currentMockUser?.id ?? "b1000000-0000-4000-8000-000000000001");
+      const newRes: ReservationOut = {
+        id: `lres-${Date.now()}`,
+        reference: makeLoadingRef(),
+        kind: "loading",
+        bay_id: freeBay.id,
+        status: "confirmed",
+        start: body.start,
+        end: body.end,
+        vehicle_category: body.vehicle_category,
+        business_id: bizId,
+        delivery_info: body.delivery_info,
+        created_at: now,
+        updated_at: now,
+        checked_in_at: null,
+        started_at: null,
+        completed_at: null,
+        cancelled_at: null,
+      };
+      MOCK_LOADING_RESERVATIONS.unshift(newRes);
+
+      // Update bay reserved status in MOCK_BAYS
+      const bwsList = MOCK_BAYS[body.zone_id];
+      const bws = bwsList?.find((b) => b.bay.id === freeBay.id);
+      if (bws) {
+        bws.status.reserved = true;
+      }
+      return newRes as T;
+    }
+
+    if (method === "GET") {
+      let items = [...MOCK_LOADING_RESERVATIONS];
+      if (query.business_id) {
+        items = items.filter((r) => r.business_id === String(query.business_id));
+      }
+      if (query.status && query.status !== "all") {
+        items = items.filter((r) => r.status === query.status);
+      }
+      if (query.zone_id) {
+        items = items.filter(
+          (r) => getZoneIdForBay(r.bay_id) === String(query.zone_id)
+        );
+      }
+      if (query.from) {
+        items = items.filter((r) => r.start >= String(query.from));
+      }
+      if (query.to) {
+        items = items.filter((r) => r.end <= String(query.to));
+      }
+      const limit = Number(query.limit ?? 20);
+      const offset = Number(query.offset ?? 0);
+      const page: Page<ReservationOut> = {
+        items: items.slice(offset, offset + limit),
+        total: items.length,
+        limit,
+        offset,
+      };
+      return page as T;
+    }
+  }
+
+  // GET /loading/reservations/:id
+  const loadingResGetMatch = safePath.match(/^\/loading\/reservations\/([^/]+)$/);
+  if (loadingResGetMatch && method === "GET") {
+    const resId = loadingResGetMatch[1] ?? "";
+    const res = MOCK_LOADING_RESERVATIONS.find((r) => r.id === resId);
+    if (!res) {
+      throw {
+        status: 404,
+        code: "NOT_FOUND",
+        message: "Reservation not found.",
+        details: null,
+        requestId: "mock-lr-404",
+      };
+    }
+    return res as T;
+  }
+
+  // PUT /loading/reservations/:id/schedule
+  const loadingResScheduleMatch = safePath.match(
+    /^\/loading\/reservations\/([^/]+)\/schedule$/
+  );
+  if (loadingResScheduleMatch && method === "PUT") {
+    const resId = loadingResScheduleMatch[1] ?? "";
+    const res = MOCK_LOADING_RESERVATIONS.find((r) => r.id === resId);
+    if (!res) {
+      throw {
+        status: 404,
+        code: "NOT_FOUND",
+        message: "Reservation not found.",
+        details: null,
+        requestId: "mock-lrs-404",
+      };
+    }
+    if (!["confirmed", "pending"].includes(res.status)) {
+      throw {
+        status: 409,
+        code: "CONFLICT",
+        message: "Only confirmed or pending reservations can be rescheduled.",
+        details: null,
+        requestId: "mock-lrs-409",
+      };
+    }
+    const body = init?.body as ReservationReschedule;
+    if (new Date(body.end).getTime() <= new Date(body.start).getTime()) {
+      throw {
+        status: 422,
+        code: "VALIDATION_ERROR",
+        message: "end must be after start.",
+        details: null,
+        requestId: "mock-lrs-422",
+      };
+    }
+    // Check overlap on other blocking reservations for the same bay
+    const hasOverlap = MOCK_LOADING_RESERVATIONS.some(
+      (r) =>
+        r.id !== res.id &&
+        r.bay_id === res.bay_id &&
+        LOADING_BLOCKING_STATUSES.includes(r.status) &&
+        loadingOverlaps(r.start, r.end, body.start, body.end)
+    );
+    if (hasOverlap) {
+      throw {
+        status: 409,
+        code: "BOOKING_OVERLAP",
+        message: "Rescheduled window conflicts with an existing booking.",
+        details: null,
+        requestId: "mock-lrs-409b",
+      };
+    }
+    res.start = body.start;
+    res.end = body.end;
+    res.updated_at = new Date().toISOString();
+    return res as T;
+  }
+
+  // POST /loading/reservations/:id/status
+  const loadingResStatusMatch = safePath.match(
+    /^\/loading\/reservations\/([^/]+)\/status$/
+  );
+  if (loadingResStatusMatch && method === "POST") {
+    const resId = loadingResStatusMatch[1] ?? "";
+    const res = MOCK_LOADING_RESERVATIONS.find((r) => r.id === resId);
+    if (!res) {
+      throw {
+        status: 404,
+        code: "NOT_FOUND",
+        message: "Reservation not found.",
+        details: null,
+        requestId: "mock-lrst-404",
+      };
+    }
+    const body = init?.body as StatusUpdate;
+    const toStatus = body.to_status;
+    const allowed = LOADING_STATUS_NEXT[res.status];
+    if (!allowed?.includes(toStatus)) {
+      throw {
+        status: 409,
+        code: "CONFLICT",
+        message: `Invalid status transition: ${res.status} → ${toStatus}`,
+        details: null,
+        requestId: "mock-lrst-409",
+      };
+    }
+    const now = new Date().toISOString();
+    res.status = toStatus;
+    res.updated_at = now;
+    if (toStatus === "checked_in") res.checked_in_at = now;
+    if (toStatus === "in_progress") res.started_at = now;
+    if (toStatus === "completed") res.completed_at = now;
+    if (toStatus === "cancelled") res.cancelled_at = now;
+
+    // If cancelled or completed, check if bay is no longer reserved
+    if (toStatus === "completed" || toStatus === "cancelled") {
+      const stillReserved = MOCK_LOADING_RESERVATIONS.some(
+        (r) =>
+          r.id !== res.id &&
+          r.bay_id === res.bay_id &&
+          LOADING_BLOCKING_STATUSES.includes(r.status)
+      );
+      if (!stillReserved) {
+        const zoneId = getZoneIdForBay(res.bay_id);
+        if (zoneId) {
+          const bwsList = MOCK_BAYS[zoneId];
+          const bws = bwsList?.find((b) => b.bay.id === res.bay_id);
+          if (bws) {
+            bws.status.reserved = false;
+          }
+        }
+      }
+    }
+
+    return res as T;
   }
 
   // Not found fallback
