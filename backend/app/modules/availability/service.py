@@ -291,4 +291,8 @@ async def compare(db: AsyncSession, req: CompareRequest) -> CompareOut:
         )
         item = await estimate(db, sub_req, now=now)
         items.append(item)
+    items.sort(
+        key=lambda x: (x.probability is not None, x.probability or 0.0),
+        reverse=True,
+    )
     return CompareOut(items=items)

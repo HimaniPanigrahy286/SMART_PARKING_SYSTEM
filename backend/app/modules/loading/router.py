@@ -44,6 +44,24 @@ async def list_loading_zones(
     return [z for z in page.items if z.kind in ("loading", "mixed")]
 
 
+@router.get("/zones/{zone_id}/bays", response_model=list[BayOut])
+async def list_zone_loading_bays(
+    zone_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    _user=Depends(
+        require_roles(
+            Role.BUSINESS_OPERATOR,
+            Role.FIELD_OPERATOR,
+            Role.MUNICIPAL_ADMIN,
+            Role.SYSTEM_ADMIN,
+        )
+    ),
+) -> list[BayOut]:
+    """Lists loading bays configured for a specific loading or mixed zone."""
+    bays_with_status = await park_service.list_bays_with_status(db, zone_id, bay_type="loading")
+    return [bs.bay for bs in bays_with_status]
+
+
 @router.get("/bays", response_model=list[BayOut])
 async def list_free_loading_bays(
     zone_id: uuid.UUID = Query(...),

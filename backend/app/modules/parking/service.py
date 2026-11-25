@@ -350,6 +350,31 @@ async def zone_live_summary(
     )
 
 
+def compute_zone_colour(
+    available: int | None,
+    capacity: int,
+    data_state: DataState,
+    threshold: float | None = None,
+) -> str:
+    """Derives zone display colour:
+    - green: free bays are at least 30% of capacity
+    - yellow: some but fewer than 30% are free
+    - red: none are free
+    - grey: data_state is unavailable or unknown.
+    The threshold is configurable via Settings.free_bay_green_threshold.
+    """
+    if data_state in (DataState.UNAVAILABLE, DataState.UNKNOWN) or available is None:
+        return "grey"
+    if capacity <= 0:
+        return "grey"
+    if available <= 0:
+        return "red"
+    thresh = threshold if threshold is not None else get_settings().free_bay_green_threshold
+    if (available / capacity) >= thresh:
+        return "green"
+    return "yellow"
+
+
 async def nearby_zones(db: AsyncSession, q: NearbyQuery) -> list[NearbyZoneOut]:
     """Searches nearby parking zones within search radius using PostGIS ST_DWithin."""
     now_dt = utcnow()

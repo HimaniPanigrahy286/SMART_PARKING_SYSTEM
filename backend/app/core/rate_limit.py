@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import time
-from typing import Callable
+from typing import Any, Callable
 
 try:
     from starlette.middleware.base import BaseHTTPMiddleware
@@ -28,6 +28,32 @@ ROUTE_LIMITS: dict[str, int] = {
     "/api/v1/auth/login": 10,
     "/api/v1/auth/register": 5,
 }
+
+
+class RateLimitExceeded(Exception):
+    """Raised when request quota is exceeded."""
+
+    def __init__(self, message: str = "Rate limit exceeded", retry_after: int = 1):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+class InMemoryRateLimiter:
+    """Sliding-window in-memory rate limiter for testing and component enforcement."""
+
+    def __init__(self) -> None:
+        self.history: dict[str, list[float]] = {}
+
+    def hit(self, key: str, max_requests: int = 60, window_seconds: float = 60.0) -> None:
+        now = time.time()
+        timestamps = self.history.get(key, [])
+        cutoff = now - window_seconds
+        valid_ts = [t for t in timestamps if t > cutoff]
+        if len(valid_ts) >= max_requests:
+            retry_after = max(1, math.ceil(window_seconds - (now - valid_ts[0])))
+            raise RateLimitExceeded(retry_after=retry_after)
+        valid_ts.append(now)
+        self.history[key] = valid_ts
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):

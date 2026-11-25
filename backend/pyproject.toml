@@ -26,6 +26,7 @@ dependencies = [
     "httpx",
     "structlog",
     "apscheduler",
+    "tzdata",
 ]
 
 [project.optional-dependencies]

@@ -42,3 +42,13 @@ def can_self_register(role: Role) -> bool:
 def initial_status(role: Role) -> str:
     """Returns the default initial status: 'approved' for drivers, 'pending' for others."""
     return "approved" if role == Role.DRIVER else "pending"
+
+
+def require_role_predicate(allowed_roles: set[Role] | frozenset[Role] | list[Role]):
+    """Returns a predicate function checking if a user's roles intersect allowed_roles."""
+    allowed = set(allowed_roles)
+
+    def predicate(user_roles: set[Role] | frozenset[Role] | list[Role]) -> bool:
+        return not set(user_roles).isdisjoint(allowed)
+
+    return predicate

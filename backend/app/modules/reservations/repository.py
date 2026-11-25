@@ -6,7 +6,6 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from psycopg2.extras import DateTimeTZRange
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import Range
 from sqlalchemy.ext.asyncio import AsyncSession

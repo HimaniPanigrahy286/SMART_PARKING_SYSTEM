@@ -54,7 +54,6 @@ from app.schemas.common import (
 from app.schemas.forecast import (
     AvailabilityOut,
     AvailabilityRequest,
-    CandidateZoneRequest,
     CompareOut,
     CompareRequest,
 )
@@ -304,10 +303,8 @@ class TestAvailabilityApiIntegration(unittest.TestCase):
         zone_id_2 = uuid.uuid4()
 
         req = CompareRequest(
-            candidates=[
-                CandidateZoneRequest(zone_id=zone_id_1, arrival_time=self.sim_time + timedelta(minutes=10)),
-                CandidateZoneRequest(zone_id=zone_id_2, arrival_time=self.sim_time + timedelta(minutes=10)),
-            ]
+            zone_ids=[zone_id_1, zone_id_2],
+            arrival_time=self.sim_time + timedelta(minutes=10),
         )
 
         out_1 = AvailabilityOut(

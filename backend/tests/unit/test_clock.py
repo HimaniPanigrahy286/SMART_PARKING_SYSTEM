@@ -2,7 +2,25 @@
 
 from datetime import datetime, timedelta, timezone
 
-import pytest
+try:
+    import pytest
+except ImportError:
+    import contextlib
+
+    class _PytestShim:
+        @staticmethod
+        def raises(exc):
+            @contextlib.contextmanager
+            def _cm():
+                try:
+                    yield
+                except exc:
+                    pass
+                else:
+                    raise AssertionError(f"Expected {exc} but nothing was raised")
+            return _cm()
+
+    pytest = _PytestShim()  # type: ignore
 
 from app.config import Settings
 from app.core import clock

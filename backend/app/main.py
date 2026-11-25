@@ -29,6 +29,7 @@ from app.modules.businesses.router import router as businesses_router
 from app.modules.loading.router import router as loading_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.parking.router import bays_router, zones_router
+from app.modules.payments.router import router as payments_router
 from app.modules.recommend.router import router as recommend_router
 from app.modules.reports.router import router as reports_router
 from app.modules.reservations.router import router as reservations_router
@@ -154,15 +155,19 @@ def create_app() -> FastAPI:
     app.include_router(loading_router, prefix="/api/v1/loading", tags=["loading"])
     app.include_router(availability_router, prefix="/api/v1/availability", tags=["availability"])
     app.include_router(recommend_router, prefix="/api/v1/recommendations", tags=["recommendations"])
+    app.include_router(recommend_router, prefix="/api/v1/recommend", tags=["recommendations"])
     app.include_router(notifications_router, prefix="/api/v1/notifications", tags=["notifications"])
     app.include_router(admin_router, prefix="/api/v1/admin", tags=["admin"])
+    app.include_router(audit_router, prefix="/api/v1/audit", tags=["audit"])
+    app.include_router(payments_router, prefix="/api/v1/payments", tags=["payments"])
     app.include_router(reports_router, prefix="/api/v1/reports", tags=["reports"])
 
     # Optional / Satellite Modules (gracefully imported if implemented)
     try:
         from app.modules.realtime.router import router as stream_router
         if stream_router and getattr(stream_router, "routes", None):
-            app.include_router(stream_router, prefix="/api/v1/stream", tags=["stream"])
+            prefix = "" if getattr(stream_router, "prefix", "") == "/api/v1/stream" else "/api/v1/stream"
+            app.include_router(stream_router, prefix=prefix, tags=["stream"])
     except Exception as exc:
         logger.debug("Stream router not mounted: %s", exc)
 

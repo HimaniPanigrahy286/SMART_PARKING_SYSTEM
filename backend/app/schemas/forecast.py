@@ -114,6 +114,14 @@ class CompareOut(BaseModel):
 
     items: list[AvailabilityOut]
 
+    @property
+    def ranked(self) -> list[AvailabilityOut]:
+        return sorted(
+            self.items,
+            key=lambda x: (x.probability is not None, x.probability or 0.0),
+            reverse=True,
+        )
+
 
 class TimeWindow(BaseModel):
     model_config = ConfigDict(from_attributes=True)
