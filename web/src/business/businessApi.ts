@@ -17,7 +17,7 @@ import { useLiveStream } from "../realtime/useLiveStream";
  * USE_MOCK: Set to false to cut over to live FastAPI backend (/api/v1).
  * When true, businessApi serves rich in-memory Bhubaneswar loading mock data with overlap validation.
  */
-export const USE_MOCK = false;
+export const USE_MOCK = import.meta.env.DEV && import.meta.env.VITE_USE_MOCK !== "false";
 const API_BASE = "/api/v1";
 
 export const theme = {
