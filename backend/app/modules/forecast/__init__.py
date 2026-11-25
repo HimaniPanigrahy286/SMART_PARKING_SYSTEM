@@ -1,0 +1,63 @@
+"""
+ParkSMART - Forecasting Module (File 106 / M2 Ownership)
+
+Public exports for baseline forecasting, evaluation, service, repository, and router.
+"""
+
+from app.modules.forecast.baselines import (
+    ForecastPoint,
+    HistoricAverageBaseline,
+    PersistenceBaseline,
+    residual_std,
+)
+from app.modules.forecast.evaluation import (
+    compute_interval_coverage,
+    compute_mae,
+    compute_mape,
+    compute_rmse,
+    evaluate_baseline_model,
+    evaluate_predictions,
+    temporal_train_test_split,
+)
+from app.modules.forecast.repository import (
+    MIN_HISTORY_DAYS,
+    MIN_USABLE_DAYS,
+    ForecastRepository,
+    get_forecast_repository,
+)
+from app.modules.forecast.router import (
+    handle_get_forecast_models,
+    handle_get_zone_forecast,
+    router,
+)
+from app.modules.forecast.service import (
+    PointForecast,
+    generate_forecast_for_zone,
+    list_registered_models,
+    point_forecast,
+)
+
+__all__ = [
+    "ForecastPoint",
+    "PointForecast",
+    "HistoricAverageBaseline",
+    "PersistenceBaseline",
+    "residual_std",
+    "compute_mae",
+    "compute_rmse",
+    "compute_mape",
+    "compute_interval_coverage",
+    "evaluate_predictions",
+    "evaluate_baseline_model",
+    "temporal_train_test_split",
+    "ForecastRepository",
+    "get_forecast_repository",
+    "MIN_HISTORY_DAYS",
+    "MIN_USABLE_DAYS",
+    "generate_forecast_for_zone",
+    "point_forecast",
+    "list_registered_models",
+    "router",
+    "handle_get_zone_forecast",
+    "handle_get_forecast_models",
+]
