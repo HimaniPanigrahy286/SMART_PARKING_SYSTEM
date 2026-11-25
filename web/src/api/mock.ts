@@ -26,6 +26,20 @@ import type {
   NotificationOut,
   BayStatusOut,
   ReportTable,
+  FacilityOut,
+  FeeOut,
+  AuditOut,
+  BusinessAdminOut,
+  ZoneUpsert,
+  FacilityUpsert,
+  BayUpsert,
+  FeeUpsert,
+  UserApproval,
+  RoleGrant,
+  ModelPromote,
+  LatLon,
+  CrowdThresholds,
+  ReservationRules,
 } from "./types";
 
 export interface MockRequestContext {
@@ -85,6 +99,15 @@ function matchPathPattern(
 }
 
 export const MOCK_USERS: Record<string, UserOut> = {
+  "system@parksmart.local": {
+    id: "00000000-1111-4000-8000-000000000099",
+    email: "system@parksmart.local",
+    full_name: "System Administrator",
+    phone: "+91 9876543200",
+    status: "approved",
+    roles: ["system_admin"],
+    created_at: "2026-01-01T00:00:00Z",
+  },
   "municipal@parksmart.local": {
     id: "11111111-1111-4111-8111-111111111111",
     email: "municipal@parksmart.local",
@@ -112,7 +135,218 @@ export const MOCK_USERS: Record<string, UserOut> = {
     roles: ["business_operator"],
     created_at: "2026-01-01T00:00:00Z",
   },
+  "pending_biz@parksmart.local": {
+    id: "44444444-4444-4444-8444-444444444444",
+    email: "pending_biz@parksmart.local",
+    full_name: "Kalinga Logistics Operator",
+    phone: "+91 9876543213",
+    status: "pending",
+    roles: ["business_operator"],
+    created_at: "2026-11-20T10:30:00Z",
+  },
+  "pending_driver@parksmart.local": {
+    id: "55555555-5555-4555-8555-555555555555",
+    email: "pending_driver@parksmart.local",
+    full_name: "Ramesh Jena",
+    phone: "+91 9876543214",
+    status: "pending",
+    roles: ["driver"],
+    created_at: "2026-11-22T14:15:00Z",
+  },
+  "suspended_biz@parksmart.local": {
+    id: "66666666-6666-4666-8666-666666666666",
+    email: "suspended_biz@parksmart.local",
+    full_name: "Old Cargo Co",
+    phone: "+91 9876543215",
+    status: "suspended",
+    roles: ["business_operator"],
+    created_at: "2025-10-01T08:00:00Z",
+  },
 };
+
+export const MOCK_ZONE_CONFIGS: Record<
+  string,
+  {
+    boundary?: LatLon[] | null;
+    crowd_thresholds?: CrowdThresholds | null;
+    reservation_rules?: ReservationRules | null;
+  }
+> = {
+  "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa": {
+    boundary: [
+      { lat: 20.264, lon: 85.839 },
+      { lat: 20.265, lon: 85.839 },
+      { lat: 20.265, lon: 85.841 },
+      { lat: 20.264, lon: 85.841 },
+      { lat: 20.264, lon: 85.839 },
+    ],
+    crowd_thresholds: {
+      occupancy_pct: { moderate: 70, high: 85, very_high: 95 },
+      pedestrians: { moderate: 50, high: 100, very_high: 200 },
+    },
+    reservation_rules: {
+      grace_min: 15,
+      pending_ttl_min: 10,
+      cancel_cutoff_min: 30,
+      overstay_grace_min: 10,
+    },
+  },
+  "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb": {
+    boundary: [
+      { lat: 20.288, lon: 85.844 },
+      { lat: 20.289, lon: 85.844 },
+      { lat: 20.289, lon: 85.846 },
+      { lat: 20.288, lon: 85.846 },
+      { lat: 20.288, lon: 85.844 },
+    ],
+    crowd_thresholds: {
+      occupancy_pct: { moderate: 65, high: 80, very_high: 90 },
+      pedestrians: { moderate: 40, high: 80, very_high: 150 },
+    },
+    reservation_rules: {
+      grace_min: 10,
+      pending_ttl_min: 5,
+      cancel_cutoff_min: 15,
+      overstay_grace_min: 5,
+    },
+  },
+  "cccccccc-cccc-4ccc-8ccc-cccccccccccc": {
+    boundary: null,
+    crowd_thresholds: null,
+    reservation_rules: null,
+  },
+  "dddddddd-dddd-4ddd-8ddd-dddddddddddd": {
+    boundary: null,
+    crowd_thresholds: null,
+    reservation_rules: null,
+  },
+};
+
+export const MOCK_FACILITIES: Record<string, FacilityOut[]> = {
+  "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa": [
+    {
+      id: "f0000001-0000-4000-8000-000000000001",
+      zone_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      name: "Master Canteen Surface Parking",
+      kind: "facility",
+      location: { lat: 20.2644, lon: 85.8398 },
+      supports_reservation: true,
+      address: "Station Square, Unit 3, Bhubaneswar",
+      fee: {
+        rate_per_hour: 20,
+        currency: "INR",
+        bay_type: "regular",
+      },
+    },
+  ],
+  "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb": [
+    {
+      id: "f0000002-0000-4000-8000-000000000002",
+      zone_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      name: "Saheed Nagar Central Bay Area",
+      kind: "roadside",
+      location: { lat: 20.2885, lon: 85.8452 },
+      supports_reservation: true,
+      address: "Janpath Road, Saheed Nagar, Bhubaneswar",
+      fee: {
+        rate_per_hour: 30,
+        currency: "INR",
+        bay_type: "regular",
+      },
+    },
+  ],
+  "cccccccc-cccc-4ccc-8ccc-cccccccccccc": [
+    {
+      id: "f0000003-0000-4000-8000-000000000003",
+      zone_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      name: "Janpath Freight Depot",
+      kind: "facility",
+      location: { lat: 20.278, lon: 85.843 },
+      supports_reservation: false,
+      address: "Near Master Canteen, Janpath, Bhubaneswar",
+      fee: null,
+    },
+  ],
+  "dddddddd-dddd-4ddd-8ddd-dddddddddddd": [
+    {
+      id: "f0000004-0000-4000-8000-000000000004",
+      zone_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      name: "Rasulgarh Industrial Yard",
+      kind: "facility",
+      location: { lat: 20.3015, lon: 85.8601 },
+      supports_reservation: true,
+      address: "NH16 Junction, Rasulgarh, Bhubaneswar",
+      fee: {
+        rate_per_hour: 50,
+        currency: "INR",
+        bay_type: "loading",
+      },
+    },
+  ],
+};
+
+export const MOCK_BUSINESSES: BusinessAdminOut[] = [
+  {
+    id: "b1000000-0000-4000-8000-000000000001",
+    name: "Utkal Express Cargo Logistics",
+    registration_no: "REG-OD-2024-0091",
+    status: "approved",
+    owner_email: "business@parksmart.local",
+    created_at: "2026-01-15T09:00:00Z",
+  },
+  {
+    id: "b2000000-0000-4000-8000-000000000002",
+    name: "Kalinga Freight Movers",
+    registration_no: "REG-OD-2025-0144",
+    status: "pending",
+    owner_email: "pending_biz@parksmart.local",
+    created_at: "2026-11-20T10:30:00Z",
+  },
+  {
+    id: "b3000000-0000-4000-8000-000000000003",
+    name: "Bhubaneswar Retail Distributors",
+    registration_no: "REG-OD-2023-0042",
+    status: "suspended",
+    owner_email: "suspended_biz@parksmart.local",
+    created_at: "2025-10-01T11:00:00Z",
+  },
+];
+
+export const MOCK_AUDIT: AuditOut[] = [
+  {
+    id: 1,
+    actor_user_id: "00000000-1111-4000-8000-000000000099",
+    action: "admin.zone_create",
+    entity_type: "zone",
+    entity_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    before: null,
+    after: { name: "DEMO Master Canteen Parking", kind: "parking" },
+    request_id: "audit-req-001",
+    created_at: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: 2,
+    actor_user_id: "11111111-1111-4111-8111-111111111111",
+    action: "business.status",
+    entity_type: "business",
+    entity_id: "b1000000-0000-4000-8000-000000000001",
+    before: { status: "pending" },
+    after: { status: "approved" },
+    request_id: "audit-req-002",
+    created_at: "2026-01-15T09:15:00Z",
+  },
+  {
+    id: 3,
+    actor_user_id: "11111111-1111-4111-8111-111111111111",
+    action: "fee.upsert",
+    entity_type: "fee",
+    entity_id: "f0000001-0000-4000-8000-000000000001",
+    before: null,
+    after: { facility_id: "f0000001-0000-4000-8000-000000000001", rate_per_hour: 20 },
+    request_id: "audit-req-003",
+    created_at: "2026-02-01T10:00:00Z",
+  },
+];
 
 export const MOCK_ZONES: ZoneOut[] = [
   {
@@ -398,7 +632,7 @@ export const MOCK_BAYS: Record<string, BayWithStatus[]> = {
     {
       bay: {
         id: "d0000001-0000-4000-8000-000000000001",
-        facility_id: "f0000004-0000-4000-8000-000000000003",
+        facility_id: "f0000004-0000-4000-8000-000000000004",
         code: "R01",
         bay_type: "regular",
         location: { lat: 20.3016, lon: 85.8602 },
@@ -418,7 +652,7 @@ export const MOCK_BAYS: Record<string, BayWithStatus[]> = {
     {
       bay: {
         id: "d0000002-0000-4000-8000-000000000002",
-        facility_id: "f0000004-0000-4000-8000-000000000003",
+        facility_id: "f0000004-0000-4000-8000-000000000004",
         code: "R02",
         bay_type: "loading",
         location: { lat: 20.3017, lon: 85.8603 },
@@ -432,6 +666,26 @@ export const MOCK_BAYS: Record<string, BayWithStatus[]> = {
         reserved: false,
         observed_at: null,
         data_state: "unavailable",
+        provenance: "simulated",
+      },
+    },
+    {
+      bay: {
+        id: "d0000003-0000-4000-8000-000000000003",
+        facility_id: "f0000004-0000-4000-8000-000000000004",
+        code: "R03",
+        bay_type: "loading",
+        location: { lat: 20.3018, lon: 85.8604 },
+        permitted_vehicle_categories: ["truck"],
+        restrictions: null,
+        out_of_service: false,
+      },
+      status: {
+        bay_id: "d0000003-0000-4000-8000-000000000003",
+        occupancy: "unknown",
+        reserved: false,
+        observed_at: null,
+        data_state: "unknown",
         provenance: "simulated",
       },
     },
@@ -614,6 +868,18 @@ export const MOCK_MODELS: ModelVersionOut[] = [
     metrics: { mae: 12.1, rmse: 18.3, mape: 11.5, coverage: 0.9 },
     params: { lookback_h: 48 },
   },
+  {
+    id: "mod-004",
+    name: "YOLO26-Spatial-GCN",
+    version: "1.1.0",
+    target: "occupancy_pct",
+    kind: "spatial_gcn",
+    trained_on: "simulated",
+    trained_at: "2026-11-24T12:00:00Z",
+    status: "candidate",
+    metrics: { mae: 2.9, rmse: 4.1, mape: 6.5, coverage: 0.96 },
+    params: { layers: 3, hidden_dim: 64 },
+  },
 ];
 
 let currentMockUser: UserOut | null = null;
@@ -756,6 +1022,36 @@ export async function handleMockRequest<T>(
     return currentMockUser as T;
   }
 
+  // 2b. Users List Endpoint
+  if (safePath === "/users" && method === "GET") {
+    let users = Object.values(MOCK_USERS);
+    // Role filter: municipal_admin sees business_operator only
+    if (currentMockUser && !currentMockUser.roles.includes("system_admin")) {
+      users = users.filter((u) => u.roles.includes("business_operator"));
+    }
+    if (query.status) {
+      users = users.filter((u) => u.status === query.status);
+    }
+    if (query.role) {
+      users = users.filter((u) => u.roles.includes(query.role as Role));
+    }
+    if (query.q) {
+      const qLower = query.q.toLowerCase();
+      users = users.filter(
+        (u) =>
+          u.full_name.toLowerCase().includes(qLower) ||
+          u.email.toLowerCase().includes(qLower)
+      );
+    }
+    const page: Page<UserOut> = {
+      items: users,
+      total: users.length,
+      limit: Number(query.limit ?? 100),
+      offset: Number(query.offset ?? 0),
+    };
+    return page as T;
+  }
+
   // 3. Municipal Zones Endpoints
   if (safePath === "/zones" && method === "GET") {
     const page: Page<ZoneOut> = {
@@ -765,6 +1061,13 @@ export async function handleMockRequest<T>(
       offset: 0,
     };
     return page as T;
+  }
+
+  const zoneFacilitiesMatch = safePath.match(/^\/zones\/([^/]+)\/facilities$/);
+  if (zoneFacilitiesMatch && method === "GET") {
+    const zoneId = zoneFacilitiesMatch[1] ?? "";
+    const facilities = MOCK_FACILITIES[zoneId] ?? [];
+    return facilities as T;
   }
 
   const zoneLiveMatch = safePath.match(/^\/zones\/([^/]+)\/live$/);
@@ -786,7 +1089,14 @@ export async function handleMockRequest<T>(
   const zoneBaysMatch = safePath.match(/^\/zones\/([^/]+)\/bays$/);
   if (zoneBaysMatch && method === "GET") {
     const zoneId = zoneBaysMatch[1] ?? "";
-    return (MOCK_BAYS[zoneId] ?? []) as T;
+    let bays = MOCK_BAYS[zoneId] ?? [];
+    if (query.facility_id) {
+      bays = bays.filter((b) => b.bay.facility_id === query.facility_id);
+    }
+    if (query.bay_type) {
+      bays = bays.filter((b) => b.bay.bay_type === query.bay_type);
+    }
+    return bays as T;
   }
 
   const zoneMatch = safePath.match(/^\/zones\/([^/]+)$/);
@@ -1422,6 +1732,527 @@ export async function handleMockRequest<T>(
       provenance: "manual",
     };
     return result as T;
+  }
+
+  // 7b. Admin Configuration Endpoints (ZoneAdminPage)
+  function recordMockAudit(
+    action: string,
+    entityType: string,
+    entityId: string | null,
+    before: Record<string, unknown> | null,
+    after: Record<string, unknown> | null
+  ) {
+    const actorId = currentMockUser?.id ?? "11111111-1111-4111-8111-111111111111";
+    const auditItem: AuditOut = {
+      id: MOCK_AUDIT.length > 0 ? Math.max(...MOCK_AUDIT.map((a) => a.id)) + 1 : 1,
+      actor_user_id: actorId,
+      action,
+      entity_type: entityType,
+      entity_id: entityId,
+      before,
+      after,
+      request_id: `mock-audit-${Date.now()}`,
+      created_at: new Date().toISOString(),
+    };
+    MOCK_AUDIT.unshift(auditItem);
+  }
+
+  // Admin Zones PUT create
+  if (safePath === "/admin/zones" && method === "PUT") {
+    const body = init?.body as ZoneUpsert;
+    const newId = `zone-${Date.now()}`;
+    const newZone: ZoneOut = {
+      id: newId,
+      city_id: body.city_id,
+      name: body.name,
+      kind: body.kind,
+      centroid: body.centroid,
+      operating_schedule: body.operating_schedule ?? null,
+      crowd_thresholds_configured: Boolean(body.crowd_thresholds),
+      reservations_enabled: Boolean(
+        body.reservation_rules && body.reservation_rules.grace_min > 0
+      ),
+      capacity: 0,
+      is_active: body.is_active ?? true,
+    };
+    MOCK_ZONES.push(newZone);
+    MOCK_ZONE_CONFIGS[newId] = {
+      boundary: body.boundary ?? null,
+      crowd_thresholds: body.crowd_thresholds ?? null,
+      reservation_rules: body.reservation_rules ?? null,
+    };
+    recordMockAudit("admin.zone_create", "zone", newId, null, {
+      name: newZone.name,
+      kind: newZone.kind,
+    });
+    return newZone as T;
+  }
+
+  // Admin Zones PUT update
+  const adminZoneMatch = safePath.match(/^\/admin\/zones\/([^/]+)$/);
+  if (adminZoneMatch && method === "PUT") {
+    const zoneId = adminZoneMatch[1] ?? "";
+    const body = init?.body as ZoneUpsert;
+    const zone = MOCK_ZONES.find((z) => z.id === zoneId);
+    if (!zone) {
+      throw {
+        status: 404,
+        code: "NOT_FOUND",
+        message: "Zone not found",
+        details: null,
+        requestId: "mock-zone-404",
+      };
+    }
+    const before = { name: zone.name, kind: zone.kind };
+    zone.name = body.name;
+    zone.kind = body.kind;
+    zone.centroid = body.centroid;
+    zone.city_id = body.city_id;
+    zone.operating_schedule = body.operating_schedule ?? null;
+    zone.crowd_thresholds_configured = Boolean(body.crowd_thresholds);
+    zone.reservations_enabled = Boolean(
+      body.reservation_rules && body.reservation_rules.grace_min > 0
+    );
+    if (body.is_active !== undefined) zone.is_active = body.is_active;
+
+    MOCK_ZONE_CONFIGS[zoneId] = {
+      boundary: body.boundary ?? null,
+      crowd_thresholds: body.crowd_thresholds ?? null,
+      reservation_rules: body.reservation_rules ?? null,
+    };
+    recordMockAudit("admin.zone_update", "zone", zoneId, before, {
+      name: zone.name,
+      kind: zone.kind,
+    });
+    return zone as T;
+  }
+
+  // Admin Facilities PUT create
+  if (safePath === "/admin/facilities" && method === "PUT") {
+    const body = init?.body as FacilityUpsert;
+    const facId = `f${Date.now()}`;
+    const newFac: FacilityOut = {
+      id: facId,
+      zone_id: body.zone_id,
+      name: body.name,
+      kind: body.kind,
+      location: body.location,
+      supports_reservation: body.supports_reservation,
+      address: body.address ?? null,
+      fee: null,
+    };
+    const facList = MOCK_FACILITIES[body.zone_id] ?? [];
+    facList.push(newFac);
+    MOCK_FACILITIES[body.zone_id] = facList;
+    recordMockAudit("facility.upsert", "facility", facId, null, {
+      name: newFac.name,
+      zone_id: newFac.zone_id,
+    });
+    return newFac as T;
+  }
+
+  // Admin Facilities PUT update
+  const adminFacMatch = safePath.match(/^\/admin\/facilities\/([^/]+)$/);
+  if (adminFacMatch && method === "PUT") {
+    const facId = adminFacMatch[1] ?? "";
+    const body = init?.body as FacilityUpsert;
+    let foundFac: FacilityOut | null = null;
+    for (const facList of Object.values(MOCK_FACILITIES)) {
+      const match = facList.find((f) => f.id === facId);
+      if (match) {
+        foundFac = match;
+        break;
+      }
+    }
+    if (!foundFac) {
+      throw {
+        status: 404,
+        code: "NOT_FOUND",
+        message: "Facility not found",
+        details: null,
+        requestId: "mock-fac-404",
+      };
+    }
+    const before = { name: foundFac.name, kind: foundFac.kind };
+    foundFac.name = body.name;
+    foundFac.kind = body.kind;
+    foundFac.location = body.location;
+    foundFac.supports_reservation = body.supports_reservation;
+    foundFac.address = body.address ?? null;
+
+    recordMockAudit("facility.upsert", "facility", facId, before, {
+      name: foundFac.name,
+      kind: foundFac.kind,
+    });
+    return foundFac as T;
+  }
+
+  // Admin Bays PUT create
+  if (safePath === "/admin/bays" && method === "PUT") {
+    const body = init?.body as BayUpsert;
+    // find zone for facility
+    let targetZoneId = "";
+    for (const [zId, facList] of Object.entries(MOCK_FACILITIES)) {
+      if (facList.some((f) => f.id === body.facility_id)) {
+        targetZoneId = zId;
+        break;
+      }
+    }
+    if (!targetZoneId) {
+      targetZoneId = MOCK_ZONES[0]?.id ?? "";
+    }
+    const bayId = `bay-${Date.now()}`;
+    const newBayWithStatus: BayWithStatus = {
+      bay: {
+        id: bayId,
+        facility_id: body.facility_id,
+        code: body.code,
+        bay_type: body.bay_type,
+        location: body.location,
+        permitted_vehicle_categories: body.permitted_vehicle_categories,
+        restrictions: body.restrictions ?? null,
+        out_of_service: body.out_of_service ?? false,
+      },
+      status: {
+        bay_id: bayId,
+        occupancy: "free",
+        reserved: false,
+        observed_at: new Date().toISOString(),
+        data_state: "live",
+        provenance: "simulated",
+      },
+    };
+    const bayList = MOCK_BAYS[targetZoneId] ?? [];
+    bayList.push(newBayWithStatus);
+    MOCK_BAYS[targetZoneId] = bayList;
+    const z = MOCK_ZONES.find((zn) => zn.id === targetZoneId);
+    if (z) {
+      z.capacity = bayList.filter((b) => !b.bay.out_of_service).length;
+    }
+    recordMockAudit("bay.upsert", "bay", bayId, null, {
+      code: body.code,
+      facility_id: body.facility_id,
+    });
+    return newBayWithStatus.bay as T;
+  }
+
+  // Admin Bays PUT update
+  const adminBayMatch = safePath.match(/^\/admin\/bays\/([^/]+)$/);
+  if (adminBayMatch && method === "PUT") {
+    const bayId = adminBayMatch[1] ?? "";
+    const body = init?.body as BayUpsert;
+    let foundBay: BayWithStatus | null = null;
+    let parentZoneId = "";
+    for (const [zId, bays] of Object.entries(MOCK_BAYS)) {
+      const match = bays.find((b) => b.bay.id === bayId);
+      if (match) {
+        foundBay = match;
+        parentZoneId = zId;
+        break;
+      }
+    }
+    if (!foundBay) {
+      throw {
+        status: 404,
+        code: "NOT_FOUND",
+        message: "Bay not found",
+        details: null,
+        requestId: "mock-bay-404",
+      };
+    }
+    const before = {
+      code: foundBay.bay.code,
+      out_of_service: foundBay.bay.out_of_service,
+    };
+    foundBay.bay.code = body.code;
+    foundBay.bay.bay_type = body.bay_type;
+    foundBay.bay.location = body.location;
+    foundBay.bay.permitted_vehicle_categories = body.permitted_vehicle_categories;
+    foundBay.bay.restrictions = body.restrictions ?? null;
+    foundBay.bay.out_of_service = body.out_of_service ?? false;
+
+    if (parentZoneId) {
+      const z = MOCK_ZONES.find((zn) => zn.id === parentZoneId);
+      const parentBays = MOCK_BAYS[parentZoneId];
+      if (z && parentBays) {
+        z.capacity = parentBays.filter((b) => !b.bay.out_of_service).length;
+      }
+    }
+    recordMockAudit("bay.upsert", "bay", bayId, before, {
+      code: body.code,
+      out_of_service: body.out_of_service,
+    });
+    return foundBay.bay as T;
+  }
+
+  // Admin Fees PUT update
+  if (safePath === "/admin/fees" && method === "PUT") {
+    const body = init?.body as FeeUpsert;
+    let foundFac: FacilityOut | null = null;
+    for (const facList of Object.values(MOCK_FACILITIES)) {
+      const match = facList.find((f) => f.id === body.facility_id);
+      if (match) {
+        foundFac = match;
+        break;
+      }
+    }
+    if (!foundFac) {
+      throw {
+        status: 404,
+        code: "NOT_FOUND",
+        message: "Facility not found",
+        details: null,
+        requestId: "mock-fee-404",
+      };
+    }
+    const feeOut: FeeOut = {
+      rate_per_hour: body.rate_per_hour,
+      currency: body.currency ?? "INR",
+      bay_type: body.bay_type,
+    };
+    foundFac.fee = feeOut;
+    recordMockAudit("fee.upsert", "fee", body.facility_id, null, {
+      rate_per_hour: body.rate_per_hour,
+      bay_type: body.bay_type,
+    });
+    return feeOut as T;
+  }
+
+  // Admin Users POST status
+  const adminUserStatusMatch = safePath.match(/^\/admin\/users\/([^/]+)\/status$/);
+  if (adminUserStatusMatch && method === "POST") {
+    const userId = adminUserStatusMatch[1] ?? "";
+    const body = init?.body as UserApproval;
+    const user = Object.values(MOCK_USERS).find((u) => u.id === userId);
+    if (!user) {
+      throw {
+        status: 404,
+        code: "NOT_FOUND",
+        message: "User not found",
+        details: null,
+        requestId: "mock-user-404",
+      };
+    }
+    // municipal_admin may act on business_operator only
+    if (currentMockUser && !currentMockUser.roles.includes("system_admin")) {
+      const isBizOnly = user.roles.every(
+        (r) => r === "business_operator" || r === "driver"
+      );
+      if (!isBizOnly) {
+        throw {
+          status: 403,
+          code: "FORBIDDEN",
+          message: "Insufficient role for this account",
+          details: { required: ["system_admin"] },
+          requestId: "mock-user-403",
+        };
+      }
+    }
+    // Last system_admin protection
+    if (body.status === "suspended" && user.roles.includes("system_admin")) {
+      const approvedAdmins = Object.values(MOCK_USERS).filter(
+        (u) => u.roles.includes("system_admin") && u.status === "approved"
+      );
+      if (approvedAdmins.length <= 1) {
+        throw {
+          status: 409,
+          code: "CONFLICT",
+          message: "Cannot suspend the last system_admin",
+          details: null,
+          requestId: "mock-user-409",
+        };
+      }
+    }
+    const before = { status: user.status };
+    user.status = body.status;
+    recordMockAudit("admin.user_status", "user", user.id, before, {
+      status: user.status,
+    });
+    return user as T;
+  }
+
+  // Admin Users POST role grant (system_admin only)
+  const adminUserRoleMatch = safePath.match(/^\/admin\/users\/([^/]+)\/roles$/);
+  if (adminUserRoleMatch && method === "POST") {
+    if (currentMockUser && !currentMockUser.roles.includes("system_admin")) {
+      throw {
+        status: 403,
+        code: "FORBIDDEN",
+        message: "Insufficient permissions to grant roles",
+        details: { required: ["system_admin"] },
+        requestId: "mock-role-403",
+      };
+    }
+    const userId = adminUserRoleMatch[1] ?? "";
+    const body = init?.body as RoleGrant;
+    const user = Object.values(MOCK_USERS).find((u) => u.id === userId);
+    if (!user) {
+      throw {
+        status: 404,
+        code: "NOT_FOUND",
+        message: "User not found",
+        details: null,
+        requestId: "mock-user-404",
+      };
+    }
+    if (!user.roles.includes(body.role)) {
+      user.roles.push(body.role);
+    }
+    recordMockAudit("admin.role_grant", "user", user.id, null, {
+      granted_role: body.role,
+    });
+    return user as T;
+  }
+
+  // Admin Users DELETE role revoke (system_admin only)
+  const adminUserRevokeMatch = safePath.match(/^\/admin\/users\/([^/]+)\/roles\/([^/]+)$/);
+  if (adminUserRevokeMatch && method === "DELETE") {
+    if (currentMockUser && !currentMockUser.roles.includes("system_admin")) {
+      throw {
+        status: 403,
+        code: "FORBIDDEN",
+        message: "Insufficient permissions to revoke roles",
+        details: { required: ["system_admin"] },
+        requestId: "mock-role-403",
+      };
+    }
+    const userId = adminUserRevokeMatch[1] ?? "";
+    const targetRole = adminUserRevokeMatch[2] as Role;
+    const user = Object.values(MOCK_USERS).find((u) => u.id === userId);
+    if (!user) {
+      throw {
+        status: 404,
+        code: "NOT_FOUND",
+        message: "User not found",
+        details: null,
+        requestId: "mock-user-404",
+      };
+    }
+    if (targetRole === "system_admin" && user.roles.includes("system_admin")) {
+      const approvedAdmins = Object.values(MOCK_USERS).filter(
+        (u) => u.roles.includes("system_admin") && u.status === "approved"
+      );
+      if (approvedAdmins.length <= 1) {
+        throw {
+          status: 409,
+          code: "CONFLICT",
+          message: "Cannot suspend the last system_admin",
+          details: null,
+          requestId: "mock-user-409",
+        };
+      }
+    }
+    if (user.roles.length <= 1) {
+      throw {
+        status: 409,
+        code: "CONFLICT",
+        message: "User must keep at least one role",
+        details: null,
+        requestId: "mock-role-min-409",
+      };
+    }
+    user.roles = user.roles.filter((r) => r !== targetRole);
+    recordMockAudit("admin.role_revoke", "user", user.id, null, {
+      revoked_role: targetRole,
+    });
+    return user as T;
+  }
+
+  // Admin Businesses GET list
+  if (safePath === "/admin/businesses" && method === "GET") {
+    let biz = MOCK_BUSINESSES;
+    if (query.status && query.status !== "all") {
+      biz = biz.filter((b) => b.status === query.status);
+    }
+    const page: Page<BusinessAdminOut> = {
+      items: biz,
+      total: biz.length,
+      limit: Number(query.limit ?? 50),
+      offset: Number(query.offset ?? 0),
+    };
+    return page as T;
+  }
+
+  // Admin Businesses POST status
+  const adminBizStatusMatch = safePath.match(/^\/admin\/businesses\/([^/]+)\/status$/);
+  if (adminBizStatusMatch && method === "POST") {
+    const bizId = adminBizStatusMatch[1] ?? "";
+    const body = init?.body as { status: "approved" | "suspended" };
+    const business = MOCK_BUSINESSES.find((b) => b.id === bizId);
+    if (!business) {
+      throw {
+        status: 404,
+        code: "NOT_FOUND",
+        message: "Business not found",
+        details: null,
+        requestId: "mock-biz-404",
+      };
+    }
+    const before = { status: business.status };
+    business.status = body.status;
+    recordMockAudit("business.status", "business", business.id, before, {
+      status: business.status,
+    });
+    return business as T;
+  }
+
+  // Admin Models POST promote
+  if (safePath === "/admin/models/promote" && method === "POST") {
+    const body = init?.body as ModelPromote;
+    const model = MOCK_MODELS.find((m) => m.id === body.model_version_id);
+    if (!model) {
+      throw {
+        status: 404,
+        code: "NOT_FOUND",
+        message: "Model not found",
+        details: null,
+        requestId: "mock-model-404",
+      };
+    }
+    if (model.status !== "candidate") {
+      throw {
+        status: 409,
+        code: "CONFLICT",
+        message: "Only candidate models can be promoted",
+        details: null,
+        requestId: "mock-model-409",
+      };
+    }
+    for (const m of MOCK_MODELS) {
+      if (m.target === model.target && m.status === "active") {
+        m.status = "retired";
+      }
+    }
+    model.status = "active";
+    recordMockAudit("model.promote", "model", model.id, { status: "candidate" }, {
+      status: "active",
+      target: model.target,
+    });
+    return model as T;
+  }
+
+  // Audit GET log
+  if (safePath === "/audit" && method === "GET") {
+    let items = [...MOCK_AUDIT];
+    if (query.action) {
+      items = items.filter((a) => a.action.toLowerCase().includes(String(query.action).toLowerCase()));
+    }
+    if (query.entity_type) {
+      items = items.filter((a) => a.entity_type === query.entity_type);
+    }
+    if (query.from) {
+      items = items.filter((a) => a.created_at >= String(query.from));
+    }
+    if (query.to) {
+      items = items.filter((a) => a.created_at <= String(query.to));
+    }
+    const page: Page<AuditOut> = {
+      items,
+      total: items.length,
+      limit: Number(query.limit ?? 50),
+      offset: Number(query.offset ?? 0),
+    };
+    return page as T;
   }
 
   // 8. Reports Endpoints
