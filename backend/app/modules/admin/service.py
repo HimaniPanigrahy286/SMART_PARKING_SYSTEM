@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import utcnow
-from app.core.rbac import ROLE_ID_MAP if False else None, Role
+from app.core.rbac import Role
 from app.deps import CurrentUser
 from app.errors import Conflict, Forbidden, NotFound, ValidationFailed
 from app.models.ops import FeeConfiguration
@@ -191,8 +192,8 @@ async def upsert_fee(
 
     active_fees = await repo.active_fee_rows_for_update(db, body.facility_id, body.bay_type.value)
     for f in active_fees:
-        f_end = f.effective_to or utcnow() + datetime.timedelta(days=3650)
-        b_end = body.effective_to or utcnow() + datetime.timedelta(days=3650)
+        f_end = f.effective_to or utcnow() + timedelta(days=3650)
+        b_end = body.effective_to or utcnow() + timedelta(days=3650)
         # Check interval overlap
         if not (b_end <= f.effective_from or body.effective_from >= f_end):
             raise Conflict("Fee period overlaps with existing active fee configuration")

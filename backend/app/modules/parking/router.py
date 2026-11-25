@@ -8,6 +8,7 @@ from datetime import timedelta
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import geo
 from app.core.clock import utcnow
 from app.core.rbac import Role
 from app.deps import get_current_user, get_db, require_roles
