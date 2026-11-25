@@ -135,6 +135,7 @@ async def get_parking_reservation(
 
 
 @router.put("/{id}/schedule", response_model=ReservationOut)
+@router.put("/{id}/reschedule", response_model=ReservationOut)
 async def reschedule_parking_reservation(
     id: uuid.UUID,
     body: ReservationReschedule,
@@ -146,6 +147,7 @@ async def reschedule_parking_reservation(
 
 
 @router.post("/{id}/status", response_model=ReservationOut)
+@router.patch("/{id}/status", response_model=ReservationOut)
 async def change_reservation_status(
     id: uuid.UUID,
     body: StatusUpdate,

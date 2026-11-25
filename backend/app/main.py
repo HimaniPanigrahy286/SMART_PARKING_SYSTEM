@@ -116,8 +116,8 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origins_list or ["*"],
         allow_credentials=False,
-        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        allow_methods=["*"],
+        allow_headers=["*"],
     )
     app.add_middleware(RequestIdMiddleware)
     app.add_middleware(RateLimitMiddleware, limit_per_min=settings.rate_limit_per_min)
@@ -150,6 +150,7 @@ def create_app() -> FastAPI:
     app.include_router(zones_router, prefix="/api/v1/zones", tags=["zones"])
     app.include_router(bays_router, prefix="/api/v1/bays", tags=["bays"])
     app.include_router(reservations_router, prefix="/api/v1/parking-reservations", tags=["parking-reservations"])
+    app.include_router(reservations_router, prefix="/api/v1/reservations", tags=["reservations"])
     app.include_router(loading_router, prefix="/api/v1/loading", tags=["loading"])
     app.include_router(availability_router, prefix="/api/v1/availability", tags=["availability"])
     app.include_router(recommend_router, prefix="/api/v1/recommendations", tags=["recommendations"])

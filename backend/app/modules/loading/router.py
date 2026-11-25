@@ -218,6 +218,7 @@ async def reschedule_loading_reservation(
 
 
 @router.post("/reservations/{id}/status", response_model=ReservationOut)
+@router.patch("/reservations/{id}/status", response_model=ReservationOut)
 async def change_loading_status(
     id: uuid.UUID,
     body: StatusUpdate,

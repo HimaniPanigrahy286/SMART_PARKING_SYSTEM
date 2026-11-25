@@ -70,8 +70,11 @@ class BayType(str, Enum):
 class VehicleCategory(str, Enum):
     TWO_WHEELER = "two_wheeler"
     CAR = "car"
+    AUTO_RICKSHAW = "auto_rickshaw"
     VAN = "van"
+    LCV = "lcv"
     TRUCK = "truck"
+    HCV = "hcv"
     BUS = "bus"
 
 

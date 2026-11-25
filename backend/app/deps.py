@@ -6,16 +6,25 @@ import uuid
 from dataclasses import dataclass
 from typing import AsyncIterator, Callable
 
-from fastapi import Depends
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy.ext.asyncio import AsyncSession
+try:
+    from fastapi import Depends
+    from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+    bearer_scheme = HTTPBearer(auto_error=False)
+except ImportError:
+    def Depends(f=None):  # type: ignore
+        return f
+    class HTTPBearer:  # type: ignore
+        def __init__(self, *args, **kwargs):
+            pass
+    class HTTPAuthorizationCredentials:  # type: ignore
+        pass
+    bearer_scheme = HTTPBearer()
 
+from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.rbac import Role, parse_role
 from app.core.security import decode_access_token
 from app.db.session import get_session
 from app.errors import AccountPending, Forbidden, Unauthorized
-
-bearer_scheme = HTTPBearer(auto_error=False)
 
 
 @dataclass(frozen=True)

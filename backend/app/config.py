@@ -55,7 +55,7 @@ class Settings(BaseSettings):
     unavailable_after_s: int = 600
     max_future_skew_s: int = 30
     rate_limit_per_min: int = 120
-    cors_origins: str = ""
+    cors_origins: str = "http://localhost:3000,http://localhost:5173,http://localhost:8080,http://localhost:19006,*"
 
     # Forecast & History
     min_history_days: int = 14

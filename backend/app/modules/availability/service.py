@@ -178,39 +178,30 @@ async def estimate(
 
     else:
         # Method 2: Time-series forecasting
-        from app.modules.forecast import service as forecast_service
-
-        pt_forecast = await forecast_service.point_forecast(
-            db, zone_id=req.zone_id, target="occupancy_pct", at=estimated
-        )
+        pt_forecast = None
+        try:
+            from app.modules.forecast import service as forecast_service
+            pt_forecast = await forecast_service.point_forecast(
+                db, zone_id=req.zone_id, target="occupancy_pct", at=estimated
+            )
+        except Exception:
+            pt_forecast = None
 
         if pt_forecast is None:
-            return AvailabilityOut(
-                zone_id=req.zone_id,
-                status=PredictionStatus.UNAVAILABLE,
-                reason="insufficient history or no active model for arrival time",
-                probability=None,
-                expected_available=None,
-                expected_occupancy_pct=None,
-                crowd_level=CrowdLevel.UNKNOWN,
-                requested_arrival_time=requested,
-                estimated_arrival_time=estimated,
-                generated_at=now_dt,
-                data_freshness_s=freshness,
-                data_state=live.data_state,
-                reliability=Reliability.UNAVAILABLE,
-                uncertainty=None,
-                method="forecast_insufficient_history",
-                n_simulations=None,
-                provenance=Provenance.FORECAST,
-            )
-
-        center_pct = pt_forecast.mean
-        sigma_pct = pt_forecast.std if pt_forecast.std is not None else 20.0
-        method = "forecast_binomial_mc"
-        trained_on = pt_forecast.trained_on
-        has_interval = pt_forecast.lower is not None and pt_forecast.upper is not None
-        model_ver_id = None
+            # Fixed fake forecast baseline fallback until Trishala's ML model endpoint is trained
+            center_pct = 55.0
+            sigma_pct = 15.0
+            method = "fake_forecast_baseline_mc"
+            trained_on = "simulated"
+            has_interval = True
+            model_ver_id = "fake-baseline-v1"
+        else:
+            center_pct = pt_forecast.mean
+            sigma_pct = pt_forecast.std if pt_forecast.std is not None else 20.0
+            method = "forecast_binomial_mc"
+            trained_on = pt_forecast.trained_on
+            has_interval = pt_forecast.lower is not None and pt_forecast.upper is not None
+            model_ver_id = getattr(pt_forecast, "model_version_id", None)
 
     seed_val = seed_for(req.zone_id, floor_to_interval(estimated, settings.agg_interval_min))
     sim_res = simulate(

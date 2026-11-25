@@ -7,7 +7,10 @@ import logging
 import sys
 from typing import Any
 
-import structlog
+try:
+    import structlog
+except ImportError:
+    structlog = None  # type: ignore
 
 request_id_var: contextvars.ContextVar[str] = contextvars.ContextVar("request_id", default="-")
 
@@ -48,16 +51,17 @@ def setup_logging(level: str = "INFO") -> None:
     # Silence uvicorn access noise
     logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
 
-    structlog.configure(
-        processors=[
-            structlog.contextvars.merge_contextvars,
-            structlog.stdlib.add_log_level,
-            _add_request_id,
-            _filter_sensitive_keys,
-            structlog.processors.TimeStamper(fmt="iso", utc=True),
-            structlog.processors.JSONRenderer(),
-        ],
-        wrapper_class=structlog.stdlib.BoundLogger,
-        logger_factory=structlog.stdlib.LoggerFactory(),
-        cache_logger_on_first_use=True,
-    )
+    if structlog is not None:
+        structlog.configure(
+            processors=[
+                structlog.contextvars.merge_contextvars,
+                structlog.stdlib.add_log_level,
+                _add_request_id,
+                _filter_sensitive_keys,
+                structlog.processors.TimeStamper(fmt="iso", utc=True),
+                structlog.processors.JSONRenderer(),
+            ],
+            wrapper_class=structlog.stdlib.BoundLogger,
+            logger_factory=structlog.stdlib.LoggerFactory(),
+            cache_logger_on_first_use=True,
+        )

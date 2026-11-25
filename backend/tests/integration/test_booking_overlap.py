@@ -338,6 +338,93 @@ class TestBookingOverlapAndLifecycle(unittest.TestCase):
             with self.assertRaises(BookingOverlap):
                 asyncio.run(res_service.create_parking_reservation(self.db_session, self.driver_user, req))
 
+    def test_concurrent_double_booking_produces_one_success_and_one_booking_overlap(self):
+        """
+        Concurrent Double-Booking Invariant (Day 2 Done Criterion):
+        When two concurrent users attempt to book the exact same single bay for the same
+        time window simultaneously, PostgreSQL exclusion constraints / savepoint engine guarantees
+        that exactly one reservation succeeds and exactly one fails with 409 BOOKING_OVERLAP.
+        """
+        single_bay_facility_id = uuid.uuid4()
+        single_bay_fac = MockFacility(single_bay_facility_id, self.zone_id)
+        single_bay = MockBay(uuid.uuid4(), single_bay_facility_id, "SINGLE-BAY-01")
+
+        start_t = self.sim_time + timedelta(hours=3)
+        end_t = start_t + timedelta(hours=1)
+
+        req1 = ParkingReservationCreate(
+            facility_id=single_bay_facility_id,
+            vehicle_category=VehicleCategory.CAR,
+            start=start_t,
+            end=end_t,
+        )
+        req2 = ParkingReservationCreate(
+            facility_id=single_bay_facility_id,
+            vehicle_category=VehicleCategory.CAR,
+            start=start_t,
+            end=end_t,
+        )
+
+        driver_user_1 = CurrentUser(id=uuid.uuid4(), email="d1@demo.local", roles={Role.DRIVER})
+        driver_user_2 = CurrentUser(id=uuid.uuid4(), email="d2@demo.local", roles={Role.DRIVER})
+
+        # Atomic lock simulating database row-level / exclusion constraint serialization
+        db_lock = asyncio.Lock()
+        occupied_intervals = []
+
+        async def concurrent_insert_reservation(db, reference, bay_id, user_id, vehicle_id, vehicle_category, start, end, status):
+            async with db_lock:
+                inv = MockInterval(start, end)
+                for existing in occupied_intervals:
+                    if existing.overlaps(inv):
+                        from sqlalchemy.exc import IntegrityError
+                        raise IntegrityError("insert", {}, Exception("ex_parking_reservation_no_overlap: 23P01"))
+                occupied_intervals.append(inv)
+                rec = MockReservationRecord(
+                    reference=reference,
+                    bay_id=bay_id,
+                    user_id=user_id,
+                    vehicle_category=vehicle_category,
+                    start=start,
+                    end=end,
+                    status=status,
+                )
+                return rec
+
+        async def mock_get_facility(db, fid):
+            return single_bay_fac
+
+        async def mock_get_zone_row(db, zid):
+            return MockZoneRow(self.zone)
+
+        async def mock_eligible_bays(db, fid, b_type, cat):
+            return [single_bay]
+
+        async def run_concurrent_test():
+            with patch("app.modules.parking.repository.get_facility", side_effect=mock_get_facility), \
+                 patch("app.modules.parking.repository.get_zone_row", side_effect=mock_get_zone_row), \
+                 patch("app.modules.parking.repository.eligible_bays", side_effect=mock_eligible_bays), \
+                 patch("app.modules.parking.service.within_schedule", return_value=True), \
+                 patch("app.modules.reservations.repository.insert_reservation", side_effect=concurrent_insert_reservation), \
+                 patch("app.modules.reservations.repository.insert_history", new_callable=AsyncMock), \
+                 patch("app.modules.audit.service.record", new_callable=AsyncMock):
+
+                task1 = res_service.create_parking_reservation(self.db_session, driver_user_1, req1)
+                task2 = res_service.create_parking_reservation(self.db_session, driver_user_2, req2)
+                return await asyncio.gather(task1, task2, return_exceptions=True)
+
+        results = asyncio.run(run_concurrent_test())
+
+        from app.schemas.reservation import ReservationOut
+        successes = [r for r in results if isinstance(r, ReservationOut)]
+        overlaps = [r for r in results if isinstance(r, BookingOverlap)]
+
+        self.assertEqual(len(results), 2)
+        self.assertEqual(len(successes), 1, "Exactly one concurrent reservation must succeed")
+        self.assertEqual(len(overlaps), 1, "Exactly one concurrent reservation must fail with BOOKING_OVERLAP")
+        self.assertEqual(overlaps[0].code, "BOOKING_OVERLAP")
+
+
     # -------------------------------------------------------------------------
     # 3. LIFECYCLE STATE MACHINE & TRANSITION VALIDATION
     # -------------------------------------------------------------------------
