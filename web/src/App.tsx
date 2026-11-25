@@ -14,11 +14,26 @@ import DevicesPage from "./field/DevicesPage";
 import MaintenancePage from "./field/MaintenancePage";
 import type { Role, RegisterBody } from "./api/types";
 
+// --- Role-based Home Path Helper ---
+export function getHomePath(roles: ReadonlySet<Role>): string {
+  if (roles.has("field_operator")) {
+    return "/field/devices";
+  }
+  if (roles.has("municipal_admin") || roles.has("system_admin")) {
+    return "/municipal/overview";
+  }
+  if (roles.has("business_operator")) {
+    return "/business/bookings";
+  }
+  return "/login";
+}
+
 // --- Layout with Role-based Navigation & Simulated Data Banner ---
 function Layout(): JSX.Element {
   const { user, roles, logout } = useAuth();
   const { simulatedCount } = useContext(SimulatedContext);
 
+  const homePath = getHomePath(roles);
   const isMunicipal = roles.has("municipal_admin") || roles.has("system_admin");
   const isField = roles.has("field_operator") || roles.has("system_admin");
   const isBusiness = roles.has("business_operator");
@@ -56,8 +71,20 @@ function Layout(): JSX.Element {
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: "1.5rem" }}>
-          <span style={{ fontSize: "1.25rem", fontWeight: 800, letterSpacing: "-0.025em" }}>ParkSMART</span>
-          <span style={{ fontSize: "0.85rem", color: "#94a3b8" }}>Web Dashboard</span>
+          <NavLink
+            to={homePath}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "1.5rem",
+              textDecoration: "none",
+              color: "inherit",
+              cursor: "pointer",
+            }}
+          >
+            <span style={{ fontSize: "1.25rem", fontWeight: 800, letterSpacing: "-0.025em" }}>ParkSMART</span>
+            <span style={{ fontSize: "0.85rem", color: "#94a3b8" }}>Web Dashboard</span>
+          </NavLink>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
@@ -165,18 +192,6 @@ function HomeRedirect(): JSX.Element {
     return <Navigate to="/login" replace />;
   }
 
-  if (roles.has("municipal_admin") || roles.has("system_admin")) {
-    return <Navigate to="/municipal/overview" replace />;
-  }
-
-  if (roles.has("field_operator")) {
-    return <Navigate to="/field/devices" replace />;
-  }
-
-  if (roles.has("business_operator")) {
-    return <Navigate to="/business/bookings" replace />;
-  }
-
   if (roles.has("driver")) {
     return (
       <div style={{ padding: "3rem", textAlign: "center" }}>
@@ -186,14 +201,15 @@ function HomeRedirect(): JSX.Element {
     );
   }
 
-  return <Navigate to="/login" replace />;
+  return <Navigate to={getHomePath(roles)} replace />;
 }
 
 // --- Login Page ---
 function LoginPage(): JSX.Element {
-  const { login, status } = useAuth();
+  const { login, status, roles } = useAuth();
   const location = useLocation();
-  const from = (location.state as { from?: { pathname: string } })?.from?.pathname || "/";
+  const from = (location.state as { from?: { pathname: string } })?.from?.pathname;
+  const target = from && from !== "/" ? from : getHomePath(roles);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -204,7 +220,7 @@ function LoginPage(): JSX.Element {
   const canShowDemo = (import.meta.env.DEV || USE_MOCK) && Boolean(demoPassword);
 
   if (status === "authenticated") {
-    return <Navigate to={from} replace />;
+    return <Navigate to={target} replace />;
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -516,11 +532,14 @@ function ForbiddenPage(): JSX.Element {
 }
 
 function NotFoundPage(): JSX.Element {
+  const { roles } = useAuth();
+  const homePath = getHomePath(roles);
+
   return (
     <div style={{ padding: "3rem", textAlign: "center" }}>
       <h2>404 - Page Not Found</h2>
       <p>The page you requested does not exist.</p>
-      <NavLink to="/">Return Home</NavLink>
+      <NavLink to={homePath}>Return Home</NavLink>
     </div>
   );
 }
@@ -535,6 +554,9 @@ export default function App(): JSX.Element {
 
       {/* Role-Protected Layout */}
       <Route element={<Layout />}>
+        {/* Index route redirects to role-based home */}
+        <Route index element={<HomeRedirect />} />
+
         {/* Municipal Routes */}
         <Route
           path="/municipal/overview"
