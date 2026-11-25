@@ -117,6 +117,11 @@ class ServiceUnavailable(AppError):
         super().__init__(503, code, message, details)
 
 
+class NotImplemented(AppError):
+    def __init__(self, message: str = "Feature not implemented in this prototype", details: dict[str, Any] | None = None) -> None:
+        super().__init__(501, "NOT_IMPLEMENTED", message, details)
+
+
 def register_handlers(app: FastAPI) -> None:
     """Registers exception handlers for custom errors, validation errors, and uncaught exceptions."""
 

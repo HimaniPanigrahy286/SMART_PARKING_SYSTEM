@@ -89,8 +89,12 @@ def classify_reliability(
     live_state: DataState,
     trained_on: str | None,
     has_interval: bool,
+    n_history_days: int | None = None,
+    min_history_days: int = 14,
 ) -> Reliability:
     """Classifies reliability truthfully without claiming unverified high confidence."""
+    if n_history_days is not None and n_history_days < min_history_days:
+        return Reliability.LOW
     if trained_on in ("simulated", "none") or not has_interval:
         return Reliability.LOW
     if method.startswith("nowcast") and live_state != DataState.LIVE:
@@ -202,6 +206,7 @@ async def estimate(
             trained_on = pt_forecast.trained_on
             has_interval = pt_forecast.lower is not None and pt_forecast.upper is not None
             model_ver_id = getattr(pt_forecast, "model_version_id", None)
+            n_hist = getattr(pt_forecast, "n_history_days", None)
 
     seed_val = seed_for(req.zone_id, floor_to_interval(estimated, settings.agg_interval_min))
     sim_res = simulate(
@@ -220,6 +225,8 @@ async def estimate(
         live_state=live.data_state,
         trained_on=trained_on,
         has_interval=has_interval,
+        n_history_days=n_hist if not is_near_term else None,
+        min_history_days=settings.min_history_days,
     )
 
     reason = travel_note if travel_note else None

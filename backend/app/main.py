@@ -169,7 +169,8 @@ def create_app() -> FastAPI:
     try:
         from app.modules.forecast.router import router as forecast_router
         if forecast_router and getattr(forecast_router, "routes", None):
-            app.include_router(forecast_router, prefix="/api/v1/forecast", tags=["forecast"])
+            prefix = "/api/v1" if getattr(forecast_router, "prefix", "") == "/forecast" else "/api/v1/forecast"
+            app.include_router(forecast_router, prefix=prefix, tags=["forecast"])
     except Exception as exc:
         logger.debug("Forecast router not mounted: %s", exc)
 
