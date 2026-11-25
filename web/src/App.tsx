@@ -10,6 +10,7 @@ import CrowdAnalyticsPage from "./municipal/CrowdAnalyticsPage";
 import PredictivePage from "./municipal/PredictivePage";
 import OperationsPage from "./municipal/OperationsPage";
 import ReportsPage from "./municipal/ReportsPage";
+import ZoneAdminPage from "./municipal/ZoneAdminPage";
 import DevicesPage from "./field/DevicesPage";
 import MaintenancePage from "./field/MaintenancePage";
 import type { Role, RegisterBody } from "./api/types";
@@ -610,7 +611,7 @@ export default function App(): JSX.Element {
           path="/municipal/zones"
           element={
             <RequireRole roles={["municipal_admin", "system_admin"]}>
-              <PagePlaceholder title="Zone Admin" note="Zone & Facility Administration (Day 4)" />
+              <ZoneAdminPage />
             </RequireRole>
           }
         />
