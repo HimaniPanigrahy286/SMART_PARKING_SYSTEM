@@ -8,6 +8,7 @@ from app.modules.forecast.baselines import (
     ForecastPoint,
     HistoricAverageBaseline,
     PersistenceBaseline,
+    SeasonalNaiveBaseline,
     residual_std,
 )
 from app.modules.forecast.evaluation import (
@@ -15,9 +16,11 @@ from app.modules.forecast.evaluation import (
     compute_mae,
     compute_mape,
     compute_rmse,
+    detect_dataset_provenance,
     evaluate_baseline_model,
     evaluate_predictions,
     temporal_train_test_split,
+    walk_forward_backtest,
 )
 from app.modules.forecast.repository import (
     MIN_HISTORY_DAYS,
@@ -42,6 +45,7 @@ __all__ = [
     "PointForecast",
     "HistoricAverageBaseline",
     "PersistenceBaseline",
+    "SeasonalNaiveBaseline",
     "residual_std",
     "compute_mae",
     "compute_rmse",
@@ -50,6 +54,8 @@ __all__ = [
     "evaluate_predictions",
     "evaluate_baseline_model",
     "temporal_train_test_split",
+    "walk_forward_backtest",
+    "detect_dataset_provenance",
     "ForecastRepository",
     "get_forecast_repository",
     "MIN_HISTORY_DAYS",

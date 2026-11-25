@@ -42,6 +42,7 @@ class TelemetryAggregator:
         crowd_interval_s: int = 60,      # UNVALIDATED (must divide 900)
         health_interval_s: int = 30,     # UNVALIDATED
         model_version: str = "yolo26n",
+        initial_bay_ids: list[str] | None = None,
     ):
         self.camera_id = str(uuid.UUID(str(camera_id)))
         self.zone_id = str(uuid.UUID(str(zone_id)))
@@ -55,8 +56,11 @@ class TelemetryAggregator:
         self._last_crowd_pub = 0.0
         self._last_health_pub = 0.0
 
-        # Current frame state
-        self._latest_bay_readings: list[dict[str, Any]] = []
+        # Current frame state (defaults to "unknown" if initial_bay_ids are provided; NEVER defaults to "free")
+        self._latest_bay_readings: list[dict[str, Any]] = [
+            {"bay_id": str(uuid.UUID(str(bid))), "state": "unknown", "confidence": 0.0}
+            for bid in (initial_bay_ids or [])
+        ]
         self._latest_crowd: CrowdCounts | None = None
         self._frame_count = 0
         self._last_fps_time = time.time()

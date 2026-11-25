@@ -9,6 +9,7 @@ from app.modules.realtime.hub import (
     HubEvent,
     Subscription,
     channel_allowed,
+    get_hub,
 )
 from app.modules.realtime.router import (
     HEARTBEAT_S,
@@ -39,6 +40,7 @@ __all__ = [
     "HubEvent",
     "Subscription",
     "channel_allowed",
+    "get_hub",
     "BUFFER_SIZE",
     "LISTEN_CHANNEL",
     # Service & Errors

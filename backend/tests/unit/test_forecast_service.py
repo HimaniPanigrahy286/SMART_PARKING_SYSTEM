@@ -174,6 +174,118 @@ class TestForecastServiceAndWorkers(unittest.TestCase):
         self.assertEqual(results[self.zone_id]["status"], "ok")
         self.assertEqual(len(results[self.zone_id]["points"]), 24)
 
+    def test_get_zone_forecast_endpoint_parameter_validation(self) -> None:
+        """handle_get_zone_forecast validates UUIDs, target metrics, horizons, and model IDs."""
+        hist = generate_hourly_zone_history(self.zone_id, weeks=2, seed=6)
+        self.repo.set_zone_history(self.zone_id, hist)
+
+        # 1. Invalid zone UUID
+        with self.assertRaises(ValueError):
+            handle_get_zone_forecast("not-a-valid-uuid", repo=self.repo)
+
+        # 2. Unsupported target
+        with self.assertRaises(ValueError):
+            handle_get_zone_forecast(self.zone_id, target="invalid_metric", repo=self.repo)
+
+        # 3. Horizon out of range
+        with self.assertRaises(ValueError):
+            handle_get_zone_forecast(self.zone_id, horizon_hours=0, repo=self.repo)
+        with self.assertRaises(ValueError):
+            handle_get_zone_forecast(self.zone_id, horizon_h=169, repo=self.repo)
+
+        # 4. Conflicting horizon parameters
+        with self.assertRaises(ValueError):
+            handle_get_zone_forecast(self.zone_id, horizon_h=12, horizon_hours=24, repo=self.repo)
+
+        # 5. Unknown model ID
+        with self.assertRaises(ValueError):
+            handle_get_zone_forecast(self.zone_id, model_id="unknown_model", repo=self.repo)
+
+        # 6. Alias resolution: horizon_h=12
+        res_h12 = handle_get_zone_forecast(self.zone_id, horizon_h=12, repo=self.repo)
+        self.assertEqual(len(res_h12["points"]), 12)
+
+        # 7. Alias resolution: horizon_hours=36
+        res_h36 = handle_get_zone_forecast(self.zone_id, horizon_hours=36, repo=self.repo)
+        self.assertEqual(len(res_h36["points"]), 36)
+
+        # 8. Model selection: seasonal_naive_v1
+        res_sn = handle_get_zone_forecast(self.zone_id, model_id="seasonal_naive_v1", repo=self.repo)
+        self.assertEqual(res_sn["model_version"], "seasonal_naive_168h_v1")
+
+    def test_get_zone_forecast_endpoint_from_timestamp_alignment(self) -> None:
+        """handle_get_zone_forecast validates and floors the from timestamp correctly."""
+        hist = generate_hourly_zone_history(self.zone_id, weeks=2, seed=7)
+        self.repo.set_zone_history(self.zone_id, hist)
+
+        # Timezone-aware timestamp: 14:45 local Kolkata (+05:30) -> 09:15 UTC -> floor 09:00 UTC -> +1h = 10:00 UTC
+        from_ts = "2026-11-20T14:45:00+05:30"
+        res = handle_get_zone_forecast(self.zone_id, from_ts=from_ts, horizon_hours=3, repo=self.repo)
+        self.assertEqual(len(res["points"]), 3)
+        self.assertEqual(res["points"][0]["target_ts"], "2026-11-20T10:00:00Z")
+        self.assertEqual(res["points"][1]["target_ts"], "2026-11-20T11:00:00Z")
+        self.assertEqual(res["points"][2]["target_ts"], "2026-11-20T12:00:00Z")
+
+        # Invalid from_ts raises ValueError
+        with self.assertRaises(ValueError):
+            handle_get_zone_forecast(self.zone_id, from_ts="not-a-timestamp", repo=self.repo)
+
+    def test_forecast_worker_auto_discovery_and_skips_invalid_uuid(self) -> None:
+        """Forecast worker auto-discovers known zones and safely skips malformed UUIDs."""
+        zid2 = "b2b2b2b2-2222-4222-8222-222222222222"
+        self.repo.set_zone_history(self.zone_id, generate_hourly_zone_history(self.zone_id, weeks=2, seed=8))
+        self.repo.set_zone_history(zid2, generate_hourly_zone_history(zid2, weeks=2, seed=9))
+
+        # 1. Auto-discovery when zone_ids is None
+        res_auto = asyncio.run(
+            run_forecast_job_for_zones(zone_ids=None, repo=self.repo, notify_hub=False)
+        )
+        self.assertIn(self.zone_id, res_auto)
+        self.assertIn(zid2, res_auto)
+
+        # 2. Skips invalid UUID without failing other zones
+        mixed_zones = ["invalid-uuid-format", self.zone_id]
+        res_mixed = asyncio.run(
+            run_forecast_job_for_zones(zone_ids=mixed_zones, repo=self.repo, notify_hub=False)
+        )
+        self.assertIn(self.zone_id, res_mixed)
+        self.assertNotIn("invalid-uuid-format", res_mixed)
+
+    def test_forecast_worker_validation_errors(self) -> None:
+        """Forecast worker rejects invalid target metrics and out-of-range horizons."""
+        with self.assertRaises(ValueError):
+            asyncio.run(run_forecast_job_for_zones([self.zone_id], target="bad_target", repo=self.repo))
+
+        with self.assertRaises(ValueError):
+            asyncio.run(run_forecast_job_for_zones([self.zone_id], horizon_hours=0, repo=self.repo))
+
+    def test_forecast_worker_hub_notification_event(self) -> None:
+        """Forecast worker publishes forecast_updated SSE event to realtime hub."""
+        from app.modules.realtime.hub import get_hub
+
+        hist = generate_hourly_zone_history(self.zone_id, weeks=2, seed=10)
+        self.repo.set_zone_history(self.zone_id, hist)
+
+        hub = get_hub()
+        channel = f"zone:{self.zone_id}"
+        sub = hub.subscribe({channel})
+
+        try:
+            results = asyncio.run(
+                run_forecast_job_for_zones([self.zone_id], repo=self.repo, notify_hub=True)
+            )
+            self.assertIn(self.zone_id, results)
+
+            # Check that an event was delivered to the hub queue
+            ev = sub.queue.get_nowait()
+            self.assertEqual(ev.channel, channel)
+            self.assertEqual(ev.event, "forecast_updated")
+            self.assertEqual(ev.data["zone_id"], self.zone_id)
+            self.assertEqual(ev.data["status"], "ok")
+            self.assertEqual(ev.data["points_count"], 24)
+        finally:
+            hub.unsubscribe(sub)
+
     # ------------------------------------------------------------------------
     # 4. Edge Health & Calibration Tests
     # ------------------------------------------------------------------------

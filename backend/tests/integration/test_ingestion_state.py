@@ -433,11 +433,14 @@ class TestIngestionPipelineIntegration(unittest.TestCase):
         topic = f"parksmart/{self.zone_id}/{self.camera_id}/occupancy"
         self.run_async(self.consumer.process_message(topic, json.dumps(msg), now=self.now))
 
-        # Check for image and crop artifacts in workspace
+        # Check for image and crop artifacts in workspace (excluding vendor dependencies)
         image_extensions = ("*.jpg", "*.jpeg", "*.png", "*.bmp", "*.pt", "*.raw", "*.crop")
         found_files = []
         for ext in image_extensions:
-            found_files.extend(glob.glob(f"**/{ext}", recursive=True))
+            for p in glob.glob(f"**/{ext}", recursive=True):
+                if any(ignored in p for ignored in ("node_modules", ".git", ".venv", "__pycache__")):
+                    continue
+                found_files.append(p)
 
         self.assertEqual(
             found_files,

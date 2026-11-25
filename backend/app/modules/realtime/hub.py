@@ -259,3 +259,14 @@ class Hub:
             except Exception:
                 pass
         self._subs.clear()
+
+
+_DEFAULT_HUB: Hub | None = None
+
+
+def get_hub() -> Hub:
+    """Returns the singleton default in-process realtime Hub instance."""
+    global _DEFAULT_HUB
+    if _DEFAULT_HUB is None:
+        _DEFAULT_HUB = Hub()
+    return _DEFAULT_HUB

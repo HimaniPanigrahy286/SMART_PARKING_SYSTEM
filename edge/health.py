@@ -5,8 +5,10 @@ Responsibility:
 Local hardware and runtime health monitor for the edge camera node:
 - Tracks video capture rate, frame drop frequency, and process uptime.
 - Evaluates operational state: 'online', 'degraded', 'offline'.
-- Monitors memory and compute metrics without privacy leakage.
-- Generates structured HealthMessage payloads with provenance: "observed".
+- Monitors health metrics without storing camera frames or crops (zero disk leakage).
+- Generates structured schema_version 1 HealthMessage payloads with provenance: "observed".
+- Supports clean recovery from offline/degraded states back to online.
+- Invariant: A camera offline or degraded event NEVER marks parking bays as free.
 """
 
 from __future__ import annotations
@@ -19,6 +21,9 @@ from datetime import datetime, timezone
 from typing import Any
 
 logger = logging.getLogger("parksmart.edge.health")
+
+# UNVALIDATED: Default degraded threshold (50% target FPS). Requires empirical deployment telemetry in Bhubaneswar.
+DEFAULT_FPS_DEGRADED_THRESHOLD: float = 0.5
 
 
 @dataclass
@@ -55,19 +60,20 @@ class EdgeHealthMonitor:
         camera_id: str | uuid.UUID,
         target_fps: float = 5.0,
         model_version: str = "yolo26n",
-        fps_degraded_threshold: float = 0.5,  # Alert if FPS drops below 50% target
+        fps_degraded_threshold: float = DEFAULT_FPS_DEGRADED_THRESHOLD,
     ):
         self.camera_id = str(uuid.UUID(str(camera_id)))
         self.target_fps = max(0.1, float(target_fps))
         self.model_version = model_version
-        self.fps_degraded_threshold = fps_degraded_threshold
+        # UNVALIDATED: Configurable degraded threshold; placeholder for Bhubaneswar deployment
+        self.fps_degraded_threshold = max(0.01, min(1.0, float(fps_degraded_threshold)))
 
         self._start_time = time.time()
         self._frame_count = 0
         self._dropped_frames = 0
         self._last_fps_time = time.time()
         self._last_fps_frame = 0
-        self._current_fps = target_fps
+        self._current_fps = self.target_fps
         self._errors: list[str] = []
         self._is_capturing = True
 
@@ -75,12 +81,16 @@ class EdgeHealthMonitor:
     def uptime_s(self) -> int:
         return max(0, int(time.time() - self._start_time))
 
+    @property
+    def is_capturing(self) -> bool:
+        return self._is_capturing
+
     def record_frame(self) -> None:
         """Records a successful frame capture and processing step."""
         self._frame_count += 1
         now = time.time()
         dt = now - self._last_fps_time
-        if dt >= 2.0:
+        if dt >= 1.0:
             df = self._frame_count - self._last_fps_frame
             self._current_fps = round(df / dt, 2)
             self._last_fps_time = now
@@ -92,7 +102,7 @@ class EdgeHealthMonitor:
         self.record_error(f"Frame dropped: {reason}")
 
     def record_error(self, err_msg: str) -> None:
-        """Buffers an error message (max 20 entries)."""
+        """Buffers an error message (bounded to max 20 entries, max 200 chars each)."""
         clean_err = str(err_msg)[:200]
         self._errors.append(clean_err)
         if len(self._errors) > 20:
@@ -102,6 +112,28 @@ class EdgeHealthMonitor:
         """Marks camera capture as offline."""
         self._is_capturing = False
         self.record_error(f"Camera offline: {reason}")
+        logger.warning("Camera %s marked offline: %s", self.camera_id, reason)
+
+    def set_camera_online(self) -> None:
+        """Recovers camera capture back to online operation."""
+        self._is_capturing = True
+        self._current_fps = self.target_fps
+        self._last_fps_time = time.time()
+        self._last_fps_frame = self._frame_count
+        # Clear critical offline error entries upon successful recovery
+        self._errors = [e for e in self._errors if "Camera offline" not in e]
+        logger.info("Camera %s recovered and marked online", self.camera_id)
+
+    def reset(self) -> None:
+        """Resets health monitor counters and timestamps."""
+        self._start_time = time.time()
+        self._frame_count = 0
+        self._dropped_frames = 0
+        self._last_fps_time = time.time()
+        self._last_fps_frame = 0
+        self._current_fps = self.target_fps
+        self._errors.clear()
+        self._is_capturing = True
 
     def evaluate_status(self) -> EdgeHealthStatus:
         """
@@ -119,7 +151,7 @@ class EdgeHealthMonitor:
 
         return EdgeHealthStatus(
             state=state,
-            measured_fps=self._current_fps,
+            measured_fps=self._current_fps if self._is_capturing else 0.0,
             target_fps=self.target_fps,
             uptime_s=self.uptime_s,
             dropped_frames=self._dropped_frames,
@@ -134,6 +166,11 @@ class EdgeHealthMonitor:
     ) -> dict[str, Any]:
         """
         Constructs a schema_version 1 HealthMessage payload with provenance: "observed".
+        Adheres strictly to backend validate_health constraints:
+        - state in ("online", "degraded", "offline")
+        - errors: max 20 strings, each <= 200 chars
+        - fps: None when state is offline, float otherwise
+        - zero camera frames or crops stored to disk
         """
         status = self.evaluate_status()
         message_id = msg_id or str(uuid.uuid4())
@@ -146,7 +183,7 @@ class EdgeHealthMonitor:
             "camera_id": self.camera_id,
             "state": status.state,
             "fps": status.measured_fps if status.state != "offline" else None,
-            "errors": status.errors,
+            "errors": status.errors[:20],
             "model_version": status.model_version,
             "uptime_s": status.uptime_s,
             "provenance": "observed",

@@ -345,26 +345,44 @@ class EdgeTelemetryPublisher:
     async def publish_occupancy(self, payload: dict[str, Any]) -> None:
         """Publishes an OccupancyMessage with QoS 1."""
         body = json.dumps(payload)
-        self._published_messages.append({"topic": self.occupancy_topic, "payload": payload})
+        self._published_messages.append({
+            "topic": self.occupancy_topic,
+            "payload": payload,
+            "delivered": not self.dry_run,
+        })
         if not self.dry_run and self._client:
             await self._client.publish(self.occupancy_topic, body, qos=1)
-        logger.debug("Published occupancy payload (msg_id=%s) to %s", payload.get("msg_id"), self.occupancy_topic)
+            logger.info("Published occupancy payload (msg_id=%s) to %s (QoS 1)", payload.get("msg_id"), self.occupancy_topic)
+        else:
+            logger.debug("[DRY-RUN] Occupancy payload validated locally (msg_id=%s); broker delivery skipped", payload.get("msg_id"))
 
     async def publish_crowd(self, payload: dict[str, Any]) -> None:
         """Publishes a CrowdMessage with QoS 1."""
         body = json.dumps(payload)
-        self._published_messages.append({"topic": self.crowd_topic, "payload": payload})
+        self._published_messages.append({
+            "topic": self.crowd_topic,
+            "payload": payload,
+            "delivered": not self.dry_run,
+        })
         if not self.dry_run and self._client:
             await self._client.publish(self.crowd_topic, body, qos=1)
-        logger.debug("Published crowd payload (msg_id=%s) to %s", payload.get("msg_id"), self.crowd_topic)
+            logger.info("Published crowd payload (msg_id=%s) to %s (QoS 1)", payload.get("msg_id"), self.crowd_topic)
+        else:
+            logger.debug("[DRY-RUN] Crowd payload validated locally (msg_id=%s); broker delivery skipped", payload.get("msg_id"))
 
     async def publish_health(self, payload: dict[str, Any]) -> None:
         """Publishes a HealthMessage with QoS 1."""
         body = json.dumps(payload)
-        self._published_messages.append({"topic": self.health_topic, "payload": payload})
+        self._published_messages.append({
+            "topic": self.health_topic,
+            "payload": payload,
+            "delivered": not self.dry_run,
+        })
         if not self.dry_run and self._client:
             await self._client.publish(self.health_topic, body, qos=1)
-        logger.debug("Published health payload (msg_id=%s) to %s", payload.get("msg_id"), self.health_topic)
+            logger.info("Published health payload (msg_id=%s, state=%s) to %s (QoS 1)", payload.get("msg_id"), payload.get("state"), self.health_topic)
+        else:
+            logger.debug("[DRY-RUN] Health payload validated locally (msg_id=%s, state=%s); broker delivery skipped", payload.get("msg_id"), payload.get("state"))
 
     async def stop(self) -> None:
         """Sends clean offline HealthMessage and disconnects."""

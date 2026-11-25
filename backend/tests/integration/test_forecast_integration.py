@@ -40,6 +40,7 @@ from app.modules.forecast import (
     handle_get_zone_forecast,
     point_forecast,
 )
+from app.workers.forecast_job import run_forecast_job_for_zones
 from simulator.generate_history import generate_hourly_zone_history
 
 
@@ -236,6 +237,32 @@ class TestForecastDownstreamIntegration(unittest.TestCase):
         self.assertIsNotNone(pf.std)
         self.assertGreaterEqual(pf.std, 0.1, "Standard error must be strictly >= 0.1 to prevent zero-div in Monte Carlo")
         self.assertTrue(math.isfinite(pf.std))
+
+    def test_forecast_worker_cache_and_endpoint_integration(self) -> None:
+        """Forecast worker caches generated forecasts, verifiable via repository and endpoint."""
+        hist_14d = generate_hourly_zone_history(self.zone_id, weeks=2, seed=16)
+        self.repo.set_zone_history(self.zone_id, hist_14d)
+
+        # 1. Run worker job
+        results = asyncio.run(
+            run_forecast_job_for_zones([self.zone_id], repo=self.repo, notify_hub=False)
+        )
+        self.assertIn(self.zone_id, results)
+        job_res = results[self.zone_id]
+        self.assertEqual(job_res["status"], "ok")
+
+        # 2. Check repository cached forecast
+        cached = self.repo.get_cached_forecast(self.zone_id, "occupancy_pct")
+        self.assertIsNotNone(cached)
+        self.assertEqual(cached["zone_id"], self.zone_id)
+        self.assertEqual(cached["status"], "ok")
+        self.assertEqual(len(cached["points"]), 24)
+
+        # 3. Verify endpoint retrieval matches
+        endpoint_res = handle_get_zone_forecast(self.zone_id, target="occupancy_pct", repo=self.repo)
+        self.assertEqual(endpoint_res["zone_id"], self.zone_id)
+        self.assertEqual(endpoint_res["status"], "ok")
+        self.assertEqual(len(endpoint_res["points"]), 24)
 
 
 if __name__ == "__main__":

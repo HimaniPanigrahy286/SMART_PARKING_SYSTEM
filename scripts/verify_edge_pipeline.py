@@ -2,12 +2,14 @@
 ParkSMART - Edge AI Pipeline Verification on Recorded Video (M2 Ownership)
 
 Usage:
-  python scripts/verify_edge_pipeline.py [--video PATH] [--frames N] [--dry-run]
+  python scripts/verify_edge_pipeline.py [--video PATH] [--weights PATH] [--mode {auto,real,mock}] [--frames N] [--dry-run]
 
-Executes the Day 2 edge AI pipeline on a recorded video file or synthetic frame sequence,
-asserts COCO class definitions at startup, maps vehicle detections to bay ROIs,
-preserves vehicle_count separately from pedestrian_count, validates payloads against the
-backend ingestion contract, and verifies zero camera frames or crops are saved to disk.
+Executes the Day 4 edge AI pipeline verification on a recorded video file or synthetic frame sequence:
+- Real mode: loads physical YOLO weights, asserts COCO class definitions at startup, opens real video via OpenCV,
+  maps vehicle detections to bay ROIs, validates telemetry envelopes, and asserts zero frames/crops saved to disk.
+- Mock mode: uses deterministic MockTestModel adapter and in-memory synthetic frames.
+- Fails with a clear error if real mode or a specific video/weights path is requested but missing.
+- Never silently switches an explicitly requested real-inference run to mocks.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 # Add project root and backend to sys.path
 root_dir = Path(__file__).resolve().parent.parent
@@ -87,64 +90,239 @@ def generate_synthetic_video_frames(n_frames: int = 10, width: int = 1920, heigh
     """Generates synthetic video frames for pipeline testing."""
     frames = []
     for i in range(n_frames):
-        # Create a frame with slight gradient noise
         frame = np.full((height, width, 3), fill_value=128, dtype=np.uint8)
         frames.append(frame)
     return frames
 
 
-async def main() -> None:
-    parser = argparse.ArgumentParser(description="Verify ParkSMART Edge AI Pipeline on Recorded Video")
-    parser.add_argument("--video", type=str, default=None, help="Path to recorded video file")
-    parser.add_argument("--frames", type=int, default=5, help="Number of frames to process (default: 5)")
-    parser.add_argument("--dry-run", action="store_true", default=True, help="Run without connecting to live MQTT broker")
-    args = parser.parse_args()
+async def main(argv: list[str] | None = None) -> dict[str, Any]:
+    parser = argparse.ArgumentParser(
+        description="Verify ParkSMART Edge AI Pipeline on Recorded Video or Synthetic Frames"
+    )
+    parser.add_argument(
+        "--video",
+        type=str,
+        default=None,
+        help="Path to recorded video file (e.g. /data/parking_sample.mp4)",
+    )
+    parser.add_argument(
+        "--weights",
+        "--model-path",
+        dest="weights",
+        type=str,
+        default=None,
+        help="Path to YOLO model weights file (e.g. /models/yolo26n.pt)",
+    )
+    parser.add_argument(
+        "--mode",
+        type=str,
+        choices=["auto", "real", "mock"],
+        default="auto",
+        help="Execution mode: 'real' (requires real video & weights), 'mock' (synthetic frames & mock detector), or 'auto' (default)",
+    )
+    parser.add_argument(
+        "--real",
+        action="store_true",
+        help="Explicit real-inference mode (fails if video/weights/OpenCV/Ultralytics are missing)",
+    )
+    parser.add_argument(
+        "--mock",
+        action="store_true",
+        help="Explicit mock mode (uses synthetic frames and mock YOLO adapter)",
+    )
+    parser.add_argument(
+        "--frames",
+        type=int,
+        default=5,
+        help="Number of frames to process (default: 5)",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Run without connecting to live MQTT broker (default: true)",
+    )
+    parser.add_argument(
+        "--config",
+        type=str,
+        default=None,
+        help="Path to edge config YAML file",
+    )
+    parser.add_argument(
+        "--roi-file",
+        type=str,
+        default=None,
+        help="Path to ROI mapping JSON file (overrides config)",
+    )
+    args = parser.parse_args(argv)
 
     print("=" * 78)
-    print("ParkSMART Edge AI Pipeline Verification (Day 2)")
+    print("ParkSMART Edge AI Pipeline Verification (Day 4)")
     print(UNVALIDATED_NOTICE)
     print("=" * 78)
 
-    # 1. Load Edge Configuration
-    config = EdgeConfig.load()
+    # 1. Determine execution mode and resolve explicit user requests
+    explicit_real = bool(args.real or (args.mode == "real"))
+    explicit_mock = bool(args.mock or (args.mode == "mock"))
+    user_supplied_files = bool(args.video is not None or args.weights is not None)
+
+    if explicit_real and explicit_mock:
+        raise ValueError("Conflicting execution mode flags: both --real and --mock were specified.")
+
+    # 2. Load Edge Configuration
+    config = EdgeConfig.load(args.config)
     print(f"[CONFIG] Camera ID : {config.camera_id}")
     print(f"[CONFIG] Zone ID   : {config.zone_id}")
     print(f"[CONFIG] Model Path: {config.model.model_path} (version: {config.model.model_version})")
     print(f"[CONFIG] ImgSz     : {config.model.imgsz} (conf_threshold: {config.model.conf_threshold}) [UNVALIDATED]")
 
-    # 2. Check Weights and Detector Setup
-    mock_model = None
-    if not Path(config.model.model_path).is_file() or not HAS_ULTRALYTICS:
-        print("[SETUP] Physical weights or Ultralytics not found in local environment.")
-        print("[SETUP] Initializing verified Mock YOLO26 adapter for test verification.")
+    # Resolve mode:
+    # If the user explicitly passed --mock, run mock.
+    # If the user explicitly passed --real OR explicitly provided --video / --weights, require real inference!
+    # In 'auto' mode without explicit arguments, probe whether real files & dependencies exist; otherwise fallback to mock.
+    if explicit_mock:
+        mode = "mock"
+    elif explicit_real or user_supplied_files:
+        mode = "real"
+    else:
+        # Auto mode without user-supplied paths: probe environment
+        configured_video = Path(config.video.source)
+        configured_weights = Path(config.model.model_path)
+        if configured_video.is_file() and configured_weights.is_file() and HAS_OPENCV and HAS_ULTRALYTICS:
+            mode = "real"
+        else:
+            mode = "mock"
+
+    video_path: str | None = None
+    weights_path: str | None = None
+    mock_model: Any | None = None
+
+    # 3. Setup Capture and Detector by Mode
+    if mode == "real":
+        video_path = args.video or config.video.source
+        weights_path = args.weights or config.model.model_path
+
+        # 1. Validate video file existence
+        if not video_path:
+            raise ValueError(
+                "Real inference mode requires a video source path. "
+                "Specify --video PATH or configure video.source in edge config."
+            )
+        v_path = Path(video_path)
+        if not v_path.is_file():
+            raise FileNotFoundError(
+                f"Video file not found at path: {video_path}. "
+                "Real inference requires an existing recorded video file. "
+                "Never silently falling back to mock when real mode is requested."
+            )
+        if v_path.stat().st_size == 0:
+            raise ValueError(
+                f"Video file is empty (0 bytes): {video_path}. "
+                "Real inference requires a valid non-empty recorded video file."
+            )
+
+        # 2. Validate model weights existence
+        if not weights_path:
+            raise ValueError(
+                "Real inference mode requires a model weights path. "
+                "Specify --weights PATH or configure model.model_path in edge config."
+            )
+        w_path = Path(weights_path)
+        if not w_path.is_file():
+            raise FileNotFoundError(
+                f"Model weights file not found at path: {weights_path}. "
+                "Real inference requires existing YOLO weights. "
+                "Mount weights read-only under /models. Do not commit weights to git."
+            )
+
+        # 3. Validate runtime dependencies
+        if not HAS_OPENCV:
+            raise RuntimeError(
+                "Real inference mode requires OpenCV ('cv2') for video decoding, "
+                "but it is not installed in the current environment. "
+                "Install opencv-python-headless or run inside the ParkSMART edge container."
+            )
+
+        if not HAS_ULTRALYTICS:
+            raise RuntimeError(
+                "Real inference mode requires Ultralytics ('ultralytics') for YOLO inference, "
+                "but it is not installed in the current environment. "
+                "Install ultralytics or run inside the ParkSMART edge container."
+            )
+
+        print("\n" + "=" * 78)
+        print("[EXECUTION MODE] REAL INFERENCE")
+        print(f"  - Video capture : OpenCV (cv2) decoding recorded file: '{video_path}'")
+        print(f"  - Model weights : Ultralytics YOLO26 loaded from: '{weights_path}'")
+        print(f"  - Model version : {config.model.model_version}")
+        print(f"  - Resolution    : {config.model.imgsz}x{config.model.imgsz} (conf: {config.model.conf_threshold}) [UNVALIDATED]")
+        print("  - Inference type: Real neural network forward pass (NMS-free, zero disk saving)")
+        print("=" * 78 + "\n")
+
+        # Initialize detector with real weights
+        detector = YoloDetector(
+            model_path=str(weights_path),
+            model_version=config.model.model_version,
+            imgsz=config.model.imgsz,
+            conf_threshold=config.model.conf_threshold,
+            device=config.model.device,
+            mock_model=None,
+        )
+        print(f"[PASS] Startup class assertion succeeded: IDs 0, 2, 3, 5, 7 verified against model '{weights_path}'.")
+
+        # Initialize video capture with real file
+        capture = VideoCaptureSource(source=str(video_path), loop=False, target_fps=config.video.target_fps)
+        capture.open()
+        print(f"[CAPTURE] Successfully opened recorded video file: {video_path}")
+
+    else:
+        # Mock mode
+        auto_note = " (Auto-fallback: weights or OpenCV not found)" if not explicit_mock else ""
+        print("\n" + "=" * 78)
+        print(f"[EXECUTION MODE] MOCK VERIFICATION{auto_note}")
+        print("  - Video capture : Synthetic recorded frames (in-memory numpy arrays)")
+        print("  - Model adapter : MockTestModel simulating YOLO26 detection")
+        print("  - Inference type: Deterministic mock detections (Bay A01 vehicle, pedestrian outside bays)")
+        print("  - Note          : Real weights and video were NOT loaded; physical model inference was NOT executed.")
+        print("=" * 78 + "\n")
+
         mock_model = MockTestModel()
+        detector = YoloDetector(
+            model_path="/models/mock.pt",
+            model_version=config.model.model_version,
+            imgsz=config.model.imgsz,
+            conf_threshold=config.model.conf_threshold,
+            device=config.model.device,
+            mock_model=mock_model,
+        )
+        print("[PASS] Startup class assertion succeeded: IDs 0, 2, 3, 5, 7 verified against MockTestModel adapter.")
 
-    detector = YoloDetector(
-        model_path=config.model.model_path if mock_model is None else "/models/mock.pt",
-        model_version=config.model.model_version,
-        imgsz=config.model.imgsz,
-        conf_threshold=config.model.conf_threshold,
-        device=config.model.device,
-        mock_model=mock_model,
-    )
-    print("[PASS] Startup class assertion succeeded: IDs 0, 2, 3, 5, 7 match standard COCO names.")
+        capture = VideoCaptureSource(source="synthetic", loop=False, target_fps=30.0)
+        frames = generate_synthetic_video_frames(n_frames=args.frames)
+        capture.set_custom_frame_provider(iter(frames))
+        print(f"[CAPTURE] Generated {len(frames)} synthetic in-memory frames for mock verification.")
 
-    # 3. Initialize Bay Mapper
-    roi_file = Path(config.roi.roi_file)
+    # 4. Initialize Bay Mapper
+    roi_file = Path(args.roi_file) if args.roi_file else Path(config.roi.roi_file)
     if not roi_file.is_file():
         roi_file = root_dir / "docs" / "contracts" / "roi_mapping.example.json"
-    bay_mapper = BayMapper(roi_mapping_path=str(roi_file))
-    print(f"[PASS] Bay ROI mapping loaded: {len(bay_mapper.bays)} bays registered.")
+    bay_mapper = BayMapper(
+        roi_mapping_path=str(roi_file),
+        overlap_threshold=config.roi.occupancy_overlap_threshold,
+        unoccupied_confidence=config.roi.unoccupied_confidence,
+    )
+    print(f"[PASS] Bay ROI mapping loaded: {len(bay_mapper.bays)} bays registered from '{roi_file.name}'.")
 
-    # 4. Initialize Counter and Aggregator
+    # 5. Initialize Counter and Aggregator
     counter = ObjectCounter(area_m2=config.aggregator.area_m2)
     aggregator = TelemetryAggregator(
         camera_id=config.camera_id,
         zone_id=config.zone_id,
-        occupancy_interval_s=0,  # Immediate for test verification
+        occupancy_interval_s=0,  # Immediate for verification run
         crowd_interval_s=0,
         health_interval_s=0,
         model_version=config.model.model_version,
+        initial_bay_ids=[b.bay_id for b in bay_mapper.bays],
     )
     publisher = EdgeTelemetryPublisher(
         config=config.mqtt,
@@ -153,23 +331,7 @@ async def main() -> None:
         dry_run=args.dry_run,
     )
 
-    # 5. Initialize Video Capture
-    video_path = args.video
-    capture = VideoCaptureSource(source=video_path or "synthetic", loop=False, target_fps=30.0)
-
-    if video_path and Path(video_path).is_file() and HAS_OPENCV:
-        print(f"[CAPTURE] Opening recorded video file: {video_path}")
-        capture.open()
-    else:
-        if video_path:
-            print(f"[CAPTURE] Video file {video_path} not found or OpenCV unavailable; using synthetic recorded frames.")
-        else:
-            print("[CAPTURE] No video file supplied; generating synthetic recorded video frames.")
-        frames = generate_synthetic_video_frames(n_frames=args.frames)
-        capture.set_custom_frame_provider(iter(frames))
-
     # Track pre-existing files to verify zero frames/crops are written to disk
-    temp_dir = Path(tempfile.gettempdir())
     files_before = set(os.listdir(root_dir))
 
     await publisher.start()
@@ -205,10 +367,17 @@ async def main() -> None:
     fps = round(processed_count / elapsed, 2) if elapsed > 0 else 0.0
     print(f"\n[METRICS] Processed {processed_count} frames in {elapsed:.3f}s (measured rate: {fps} FPS)")
 
+    # Handle 0-frame empty video scenario
+    if processed_count == 0:
+        print("\n[WARNING] Video source yielded 0 frames (empty video stream). Emitting degraded health message.")
+        aggregator.record_error("Video source yielded 0 frames (empty video stream)")
+        health_payload = aggregator.build_health_payload(state="degraded")
+    else:
+        health_payload = aggregator.build_health_payload(state="online")
+
     # 6. Build and Validate Payloads
     occ_payload = aggregator.build_occupancy_payload()
     crowd_payload = aggregator.build_crowd_payload()
-    health_payload = aggregator.build_health_payload(state="online")
 
     await publisher.publish_occupancy(occ_payload)
     await publisher.publish_crowd(crowd_payload)
@@ -235,9 +404,29 @@ async def main() -> None:
     print("[PASS] Privacy preservation verified: Zero camera frames or detection crops written to disk.")
 
     print("\n" + "=" * 78)
-    print("Pipeline Verification Succeeded!")
+    if mode == "real":
+        print("[SUMMARY] Real-video inference verified successfully!")
+        print(f"          Processed {processed_count} real video frames via loaded model weights.")
+    else:
+        print("[SUMMARY] Mock pipeline verification succeeded.")
+        print(f"          Processed {processed_count} synthetic frames via MockTestModel adapter.")
+        print("          NOTE: Physical model inference was not executed (mock mode active).")
+    print("          No camera frames or crops persisted to disk.")
+    print("          All telemetry payloads passed backend envelope validation.")
     print("NOTE: No model accuracy or detection efficacy is claimed for physical Bhubaneswar deployments.")
     print("=" * 78)
+
+    return {
+        "mode": mode,
+        "frames_processed": processed_count,
+        "fps": fps,
+        "video_source": str(video_path) if mode == "real" else "synthetic",
+        "model_path": str(weights_path) if mode == "real" else "mock",
+        "occupancy_payload": occ_payload,
+        "crowd_payload": crowd_payload,
+        "health_payload": health_payload,
+        "published_count": len(publisher._published_messages),
+    }
 
 
 if __name__ == "__main__":

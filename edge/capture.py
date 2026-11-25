@@ -57,9 +57,15 @@ class VideoCaptureSource:
         """
         Opens the video source.
         Raises FileNotFoundError if source is a file path that does not exist.
+        Raises ValueError if the video source file is empty (0 bytes).
         Raises RuntimeError if the video file or stream cannot be opened.
         """
         if self._custom_frame_provider is not None:
+            self._is_opened = True
+            return
+
+        # Check if source is a synthetic/simulator keyword
+        if isinstance(self.source, str) and self.source.lower() in ("synthetic", "simulator", "mock"):
             self._is_opened = True
             return
 
@@ -70,6 +76,11 @@ class VideoCaptureSource:
                 raise FileNotFoundError(
                     f"Video source file not found: {self.source}. "
                     "Ensure the video file is mounted and readable."
+                )
+            if src_path.stat().st_size == 0:
+                raise ValueError(
+                    f"Video source file is empty (0 bytes): {self.source}. "
+                    "Ensure a valid non-empty recorded video file is supplied."
                 )
 
         if not HAS_OPENCV:

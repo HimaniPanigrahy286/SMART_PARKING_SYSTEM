@@ -93,13 +93,24 @@ class HistoricAverageBaseline:
             val = row.get(self.target_metric)
             if val is None:
                 continue
-            v = float(val)
-            all_values.append(v)
+            try:
+                v = float(val)
+                if not math.isfinite(v):
+                    continue
+                if self.target_metric == "occupancy_pct":
+                    v = max(0.0, min(100.0, v))
+            except (ValueError, TypeError):
+                continue
 
             raw_ts = row.get("bucket_start") or row.get("ts")
             if not raw_ts:
                 continue
-            ts_utc = parse_to_utc(raw_ts)
+            try:
+                ts_utc = parse_to_utc(raw_ts)
+            except Exception:
+                continue
+
+            all_values.append(v)
             timestamps.append(ts_utc)
 
             # Local time conversion for proper diurnal grouping
@@ -200,8 +211,9 @@ def residual_std(model: Any, ts: datetime | str) -> float:
 
 class PersistenceBaseline:
     """
-    Same-hour previous-week persistence baseline.
-    Predicts the value from exact matching hour 7 days prior.
+    Persistence baseline model for parking occupancy time series.
+    Predicts from lag = 168 hours (same hour 7 days prior).
+    Falls back gracefully to 24h prior lag or latest observed value when historical gaps occur.
     """
 
     def __init__(self, target_metric: str = "occupancy_pct"):
@@ -210,6 +222,9 @@ class PersistenceBaseline:
         self._history_map: dict[str, float] = {}  # UTC ISO timestamp -> value
         self._is_fitted: bool = False
         self._fitted_days: float = 0.0
+        self._global_mean: float = 0.0
+        self._global_std: float = 5.0
+        self._latest_value: float = 0.0
 
     @property
     def fitted_days(self) -> float:
@@ -218,49 +233,239 @@ class PersistenceBaseline:
     def fit(self, history: list[dict[str, Any]]) -> PersistenceBaseline:
         self._history_map.clear()
         timestamps: list[datetime] = []
+        all_values: list[float] = []
 
         for row in history:
             val = row.get(self.target_metric)
             if val is None:
                 continue
+            try:
+                v = float(val)
+                if not math.isfinite(v):
+                    continue
+                if self.target_metric == "occupancy_pct":
+                    v = max(0.0, min(100.0, v))
+            except (ValueError, TypeError):
+                continue
+
             raw_ts = row.get("bucket_start") or row.get("ts")
             if not raw_ts:
                 continue
-            ts_utc = parse_to_utc(raw_ts)
-            timestamps.append(ts_utc)
-            self._history_map[ts_utc.strftime("%Y-%m-%dT%H:%M:%SZ")] = float(val)
+            try:
+                ts_utc = parse_to_utc(raw_ts)
+            except Exception:
+                continue
 
-        if timestamps:
+            timestamps.append(ts_utc)
+            all_values.append(v)
+            self._history_map[ts_utc.strftime("%Y-%m-%dT%H:%M:%SZ")] = v
+
+        if timestamps and all_values:
             min_ts = min(timestamps)
             max_ts = max(timestamps)
             self._fitted_days = (max_ts - min_ts).total_seconds() / 86400.0
+            self._global_mean = float(np.mean(all_values))
+            self._global_std = max(1.0, float(np.std(all_values)))
+            # Latest observed value sorted by timestamp
+            latest_pair = max(zip(timestamps, all_values), key=lambda x: x[0])
+            self._latest_value = latest_pair[1]
             self._is_fitted = True
         else:
             self._fitted_days = 0.0
+            self._global_mean = 0.0
+            self._global_std = 5.0
+            self._latest_value = 0.0
             self._is_fitted = False
 
         return self
 
-    def predict(self, target_timestamps: list[datetime | str]) -> list[ForecastPoint]:
+    def predict(
+        self,
+        target_timestamps: list[datetime | str],
+        confidence_level: float = 0.90,
+    ) -> list[ForecastPoint]:
         if not self._is_fitted:
             raise RuntimeError("Model is not fitted. Call fit(history) first.")
 
+        z = 1.645 if confidence_level == 0.90 else 1.96
         points: list[ForecastPoint] = []
+
         for raw_ts in target_timestamps:
             ts_utc = parse_to_utc(raw_ts)
-            # Find value 7 days (168 hours) prior
-            prior_ts = ts_utc - timedelta(days=7)
-            prior_iso = prior_ts.strftime("%Y-%m-%dT%H:%M:%SZ")
-
-            mean = self._history_map.get(prior_iso, 0.0)
             iso_str = ts_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+            # 1. Primary: 7 days (168 hours) prior
+            prior_7d = (ts_utc - timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            if prior_7d in self._history_map:
+                mean = self._history_map[prior_7d]
+            else:
+                # 2. Fallback: 24 hours prior
+                prior_1d = (ts_utc - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                if prior_1d in self._history_map:
+                    mean = self._history_map[prior_1d]
+                else:
+                    # 3. Fallback: latest observed value or global mean
+                    mean = self._latest_value if self._latest_value > 0 else self._global_mean
+
+            std_err = max(1.0, self._global_std * 0.75)
+            lower = max(0.0, mean - z * std_err) if self.target_metric == "occupancy_pct" else max(0.0, mean - z * std_err)
+            upper = min(100.0, mean + z * std_err) if self.target_metric == "occupancy_pct" else (mean + z * std_err)
+
             points.append(
                 ForecastPoint(
                     target_ts=iso_str,
                     mean=round(float(mean), 2),
-                    lower=max(0.0, round(float(mean * 0.85), 2)),
-                    upper=min(100.0, round(float(mean * 1.15), 2)),
+                    lower=round(float(lower), 2),
+                    upper=round(float(upper), 2),
                 )
             )
 
         return points
+
+    def get_residual_std(self, ts: datetime | str) -> float:
+        """Returns residual standard deviation for persistence forecast."""
+        if not self._is_fitted:
+            return 5.0
+        return float(self._global_std) if math.isfinite(self._global_std) and self._global_std > 0 else 5.0
+
+
+class SeasonalNaiveBaseline:
+    """
+    Seasonal-naive baseline model for periodic hourly parking occupancy.
+    Projects values from the identical seasonal lag:
+    - Weekly seasonality (season_hours=168, default): y_t = y_{t - 168}
+    - Daily seasonality (season_hours=24): y_t = y_{t - 24}
+    Computes empirical seasonal residual standard errors from history to derive
+    symmetric prediction intervals.
+    """
+
+    def __init__(self, target_metric: str = "occupancy_pct", season_hours: int = 168):
+        self.target_metric = target_metric
+        self.season_hours = season_hours
+        self.model_version = f"seasonal_naive_{season_hours}h_v1"
+        self._history_map: dict[str, float] = {}  # UTC ISO timestamp -> value
+        self._is_fitted: bool = False
+        self._fitted_days: float = 0.0
+        self._global_mean: float = 0.0
+        self._global_std: float = 5.0
+        self._residual_std: float = 5.0
+        self._latest_value: float = 0.0
+
+    @property
+    def fitted_days(self) -> float:
+        return self._fitted_days
+
+    def fit(self, history: list[dict[str, Any]]) -> SeasonalNaiveBaseline:
+        self._history_map.clear()
+        timestamps: list[datetime] = []
+        all_values: list[float] = []
+
+        for row in history:
+            val = row.get(self.target_metric)
+            if val is None:
+                continue
+            try:
+                v = float(val)
+                if not math.isfinite(v):
+                    continue
+                if self.target_metric == "occupancy_pct":
+                    v = max(0.0, min(100.0, v))
+            except (ValueError, TypeError):
+                continue
+
+            raw_ts = row.get("bucket_start") or row.get("ts")
+            if not raw_ts:
+                continue
+            try:
+                ts_utc = parse_to_utc(raw_ts)
+            except Exception:
+                continue
+
+            timestamps.append(ts_utc)
+            all_values.append(v)
+            self._history_map[ts_utc.strftime("%Y-%m-%dT%H:%M:%SZ")] = v
+
+        if timestamps and all_values:
+            min_ts = min(timestamps)
+            max_ts = max(timestamps)
+            self._fitted_days = (max_ts - min_ts).total_seconds() / 86400.0
+            self._global_mean = float(np.mean(all_values))
+            self._global_std = max(1.0, float(np.std(all_values)))
+            latest_pair = max(zip(timestamps, all_values), key=lambda x: x[0])
+            self._latest_value = latest_pair[1]
+
+            # Compute empirical residual errors from historical seasonal pairs
+            lag_td = timedelta(hours=self.season_hours)
+            errors: list[float] = []
+            for ts in timestamps:
+                prior_ts = (ts - lag_td).strftime("%Y-%m-%dT%H:%M:%SZ")
+                curr_ts = ts.strftime("%Y-%m-%dT%H:%M:%SZ")
+                if prior_ts in self._history_map and curr_ts in self._history_map:
+                    err = self._history_map[curr_ts] - self._history_map[prior_ts]
+                    errors.append(err)
+
+            if len(errors) >= 12:
+                self._residual_std = max(1.0, float(np.std(errors)))
+            else:
+                self._residual_std = max(2.0, self._global_std * 0.8)
+
+            self._is_fitted = True
+        else:
+            self._fitted_days = 0.0
+            self._global_mean = 0.0
+            self._global_std = 5.0
+            self._residual_std = 5.0
+            self._latest_value = 0.0
+            self._is_fitted = False
+
+        return self
+
+    def predict(
+        self,
+        target_timestamps: list[datetime | str],
+        confidence_level: float = 0.90,
+    ) -> list[ForecastPoint]:
+        if not self._is_fitted:
+            raise RuntimeError("Model is not fitted. Call fit(history) first.")
+
+        z = 1.645 if confidence_level == 0.90 else 1.96
+        lag_td = timedelta(hours=self.season_hours)
+        points: list[ForecastPoint] = []
+
+        for raw_ts in target_timestamps:
+            ts_utc = parse_to_utc(raw_ts)
+            iso_str = ts_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+            # 1. Primary seasonal lag
+            seasonal_prior = (ts_utc - lag_td).strftime("%Y-%m-%dT%H:%M:%SZ")
+            if seasonal_prior in self._history_map:
+                mean = self._history_map[seasonal_prior]
+            else:
+                # 2. Fallback: 24h lag if weekly seasonal was requested
+                daily_prior = (ts_utc - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                if daily_prior in self._history_map:
+                    mean = self._history_map[daily_prior]
+                else:
+                    # 3. Fallback: latest observed or global mean
+                    mean = self._latest_value if self._latest_value > 0 else self._global_mean
+
+            std_err = self._residual_std
+            lower = max(0.0, mean - z * std_err) if self.target_metric == "occupancy_pct" else max(0.0, mean - z * std_err)
+            upper = min(100.0, mean + z * std_err) if self.target_metric == "occupancy_pct" else (mean + z * std_err)
+
+            points.append(
+                ForecastPoint(
+                    target_ts=iso_str,
+                    mean=round(float(mean), 2),
+                    lower=round(float(lower), 2),
+                    upper=round(float(upper), 2),
+                )
+            )
+
+        return points
+
+    def get_residual_std(self, ts: datetime | str) -> float:
+        """Returns residual standard error for seasonal naive predictions."""
+        if not self._is_fitted:
+            return 5.0
+        return float(self._residual_std) if math.isfinite(self._residual_std) and self._residual_std > 0 else 5.0

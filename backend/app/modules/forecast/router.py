@@ -38,6 +38,7 @@ if HAS_FASTAPI:
         horizon_h: int | None = Query(None, description="Forecast horizon in hours (1..168)"),
         horizon_hours: int | None = Query(None, description="Forecast horizon in hours (alias)"),
         from_ts: str | None = Query(None, alias="from", description="Forecast start timestamp in ISO UTC"),
+        model_id: str = Query("historic_average_v1", description="Baseline forecasting model ID"),
     ) -> dict[str, Any]:
         """
         Retrieves demand/occupancy forecast for a specific parking zone.
@@ -52,6 +53,14 @@ if HAS_FASTAPI:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Unsupported target metric: {target}. Must be occupancy_pct, vehicle_count, or pedestrian_count.",
+            )
+
+        known_models = {m["model_id"] for m in service.AVAILABLE_MODELS}
+        known_models.update({"seasonal_naive_168h_v1", "seasonal_naive_24h_v1"})
+        if model_id not in known_models:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Unknown model_id: {model_id}. Available: {sorted(list(known_models))}",
             )
 
         # Resolve horizon_h and horizon_hours aliases
@@ -83,7 +92,13 @@ if HAS_FASTAPI:
             except Exception:
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid ISO timestamp: {from_ts}")
 
-        return service.generate_forecast_for_zone(zone_id=zid, target=target, horizon_hours=resolved_horizon, start_time=start_dt)
+        return service.generate_forecast_for_zone(
+            zone_id=zid,
+            target=target,
+            horizon_hours=resolved_horizon,
+            start_time=start_dt,
+            model_id=model_id,
+        )
 
     @router.get("/models", response_model=None)
     async def get_forecast_models_endpoint() -> dict[str, Any]:
@@ -104,12 +119,22 @@ def handle_get_zone_forecast(
     horizon_hours: int | None = None,
     horizon_h: int | None = None,
     from_ts: Any = None,
+    model_id: str = "historic_average_v1",
     repo: Any = None,
 ) -> dict[str, Any]:
     """Pure-Python handler for GET /forecast/zones/{id}."""
-    zid = str(uuid.UUID(str(zone_id)))
+    try:
+        zid = str(uuid.UUID(str(zone_id)))
+    except (ValueError, TypeError) as e:
+        raise ValueError(f"Invalid zone UUID: {zone_id}") from e
+
     if target not in ("occupancy_pct", "vehicle_count", "pedestrian_count"):
         raise ValueError(f"Unsupported target metric: {target}")
+
+    known_models = {m["model_id"] for m in service.AVAILABLE_MODELS}
+    known_models.update({"seasonal_naive_168h_v1", "seasonal_naive_24h_v1"})
+    if model_id not in known_models:
+        raise ValueError(f"Unknown model_id: {model_id}. Available: {sorted(list(known_models))}")
 
     # Resolve horizon_h and horizon_hours aliases
     if horizon_h is not None and horizon_hours is not None:
@@ -141,6 +166,7 @@ def handle_get_zone_forecast(
         target=target,
         horizon_hours=resolved_horizon,
         start_time=start_dt,
+        model_id=model_id,
         repo=repo,
     )
 
