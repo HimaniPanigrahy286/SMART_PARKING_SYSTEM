@@ -74,7 +74,11 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if path in ("/healthz", "/readyz"):
             return await call_next(request)
 
-        client_host = request.client.host if request.client else "unknown"
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            client_host = forwarded.split(",")[0].strip()
+        else:
+            client_host = request.client.host if request.client else "unknown"
         limit = ROUTE_LIMITS.get(path, self.default_limit)
         bucket_key = f"{client_host}:{path if path in ROUTE_LIMITS else 'global'}"
 

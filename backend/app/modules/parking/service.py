@@ -231,17 +231,17 @@ async def list_bays_with_status(
     now_dt = utcnow()
     settings = get_settings()
 
-    bay_models = await repo.list_bays(db, zone_id, bay_type=bay_type, facility_id=facility_id)
-    if not bay_models:
+    bay_items = await repo.list_bays_with_coords(db, zone_id, bay_type=bay_type, facility_id=facility_id)
+    if not bay_items:
         return []
 
-    bay_ids = [b.id for b in bay_models]
+    bay_ids = [b.id for b, _, _ in bay_items]
     status_rows = await repo.bay_status_rows(db, bay_ids=bay_ids)
     status_map = {r.bay_id: r for r in status_rows}
     reserved_set = await repo.reserved_bay_ids(db, bay_ids, now_dt)
 
     result: list[BayWithStatus] = []
-    for b in bay_models:
+    for b, lat_val, lon_val in bay_items:
         r = status_map.get(b.id)
         if r:
             st_str = derive_data_state(r.observed_at, r.camera_status, now_dt, settings)
@@ -255,15 +255,12 @@ async def list_bays_with_status(
             prov = Provenance.OBSERVED
             obs_at = None
 
-        lat_val = await db.scalar(geo.lat_col(b.location))
-        lon_val = await db.scalar(geo.lon_col(b.location))
-
         bay_out = BayOut(
             id=b.id,
             facility_id=b.facility_id,
             code=b.code,
             bay_type=BayType(b.bay_type),
-            location=LatLon(lat=float(lat_val), lon=float(lon_val)),
+            location=LatLon(lat=lat_val, lon=lon_val),
             permitted_vehicle_categories=[VehicleCategory(c) for c in b.permitted_vehicle_categories],
             restrictions=b.restrictions,
             out_of_service=b.out_of_service,

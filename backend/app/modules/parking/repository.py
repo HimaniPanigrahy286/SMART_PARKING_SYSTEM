@@ -202,6 +202,38 @@ async def list_bays(
     return list(res.scalars().all())
 
 
+async def list_bays_with_coords(
+    db: AsyncSession,
+    zone_id: uuid.UUID,
+    bay_type: str | None = None,
+    facility_id: uuid.UUID | None = None,
+) -> list[tuple[ParkingBay, float, float]]:
+    """Lists bays in a zone along with extracted latitude and longitude coordinates."""
+    stmt = (
+        select(
+            ParkingBay,
+            geo.lat_col(ParkingBay.location).label("lat"),
+            geo.lon_col(ParkingBay.location).label("lon"),
+        )
+        .join(ParkingFacility, ParkingBay.facility_id == ParkingFacility.id)
+        .where(ParkingFacility.zone_id == zone_id)
+    )
+    if bay_type:
+        stmt = stmt.where(ParkingBay.bay_type == bay_type)
+    if facility_id:
+        stmt = stmt.where(ParkingBay.facility_id == facility_id)
+    stmt = stmt.order_by(ParkingBay.code)
+    rows = (await db.execute(stmt)).all()
+    return [
+        (
+            r[0],
+            float(r[1]) if r[1] is not None else 0.0,
+            float(r[2]) if r[2] is not None else 0.0,
+        )
+        for r in rows
+    ]
+
+
 async def get_bay(db: AsyncSession, bay_id: uuid.UUID) -> ParkingBay | None:
     """Retrieves bay by UUID."""
     res = await db.execute(select(ParkingBay).where(ParkingBay.id == bay_id))

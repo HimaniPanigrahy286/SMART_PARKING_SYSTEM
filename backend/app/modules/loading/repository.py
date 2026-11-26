@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import Integer, cast, func, select
 from sqlalchemy.dialects.postgresql import Range
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -208,7 +208,7 @@ async def due_pending_expiry(db: AsyncSession, now: datetime) -> list[uuid.UUID]
             Zone.reservation_rules.is_not(None),
             LoadingReservation.created_at
             + func.make_interval(
-                0, 0, 0, 0, 0, func.cast(Zone.reservation_rules["pending_ttl_min"].as_string(), func.Integer)
+                0, 0, 0, 0, 0, cast(Zone.reservation_rules["pending_ttl_min"].as_string(), Integer)
             )
             < now,
         )
@@ -228,7 +228,7 @@ async def due_no_show(db: AsyncSession, now: datetime) -> list[uuid.UUID]:
             Zone.reservation_rules.is_not(None),
             func.lower(LoadingReservation.during)
             + func.make_interval(
-                0, 0, 0, 0, 0, func.cast(Zone.reservation_rules["grace_min"].as_string(), func.Integer)
+                0, 0, 0, 0, 0, cast(Zone.reservation_rules["grace_min"].as_string(), Integer)
             )
             < now,
         )
@@ -248,7 +248,7 @@ async def due_completion(db: AsyncSession, now: datetime) -> list[uuid.UUID]:
             Zone.reservation_rules.is_not(None),
             func.upper(LoadingReservation.during)
             + func.make_interval(
-                0, 0, 0, 0, 0, func.cast(Zone.reservation_rules["overstay_grace_min"].as_string(), func.Integer)
+                0, 0, 0, 0, 0, cast(Zone.reservation_rules["overstay_grace_min"].as_string(), Integer)
             )
             < now,
         )
