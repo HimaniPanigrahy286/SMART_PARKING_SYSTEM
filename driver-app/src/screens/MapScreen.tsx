@@ -6,6 +6,7 @@ import {
   RefreshControl,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -22,6 +23,13 @@ const BHUBANESWAR_CENTER: LatLon = {
   lat: 20.2961,
   lon: 85.8245,
 };
+
+const MANUAL_AREA_PRESETS: { label: string; coords: LatLon }[] = [
+  { label: "Janpath", coords: { lat: 20.2708, lon: 85.8436 } },
+  { label: "Saheed Nagar", coords: { lat: 20.2922, lon: 85.8504 } },
+  { label: "Patia", coords: { lat: 20.3541, lon: 85.8172 } },
+  { label: "Old Town", coords: { lat: 20.2405, lon: 85.834 } },
+];
 
 const getMarkerColor = (dataState: DataState, available: number | null): string => {
   if (dataState === "unavailable" || dataState === "unknown" || available === null) return "#64748B"; // grey
@@ -149,6 +157,8 @@ export function MapScreen({ navigation }: { navigation: any }): JSX.Element {
   const [streamConnected, setStreamConnected] = useState<boolean>(false);
   const [selectedCategory] = useState<VehicleCategory>("car");
   const [locationName, setLocationName] = useState("Bhubaneswar (Central)");
+  const [locationDenied, setLocationDenied] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>("");
 
   const mapRef = useRef<MapView | null>(null);
 
@@ -158,6 +168,7 @@ export function MapScreen({ navigation }: { navigation: any }): JSX.Element {
       try {
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status === "granted") {
+          setLocationDenied(false);
           const loc = await Location.getCurrentPositionAsync({
             accuracy: Location.Accuracy.Balanced,
           });
@@ -192,9 +203,13 @@ export function MapScreen({ navigation }: { navigation: any }): JSX.Element {
           } catch {
             setLocationName("Bhubaneswar, Odisha");
           }
+        } else {
+          setLocationDenied(true);
+          setLocationName("Bhubaneswar Central (Manual)");
         }
       } catch {
         // Keep Bhubaneswar center on denied or simulated environment
+        setLocationDenied(true);
         setLocationName("Bhubaneswar Central, Odisha");
       }
     })();
@@ -293,7 +308,23 @@ export function MapScreen({ navigation }: { navigation: any }): JSX.Element {
     [openZone]
   );
 
-  // Recenter map on user coordinate
+  const selectManualArea = (label: string, coords: LatLon) => {
+    setUserLocation(coords);
+    setLocationName(`${label}, Bhubaneswar`);
+    mapRef.current?.animateToRegion(
+      {
+        latitude: coords.lat,
+        longitude: coords.lon,
+        latitudeDelta: 0.05,
+        longitudeDelta: 0.05,
+      },
+      600
+    );
+  };
+
+  const filteredZones = searchQuery.trim()
+    ? zones.filter((z) => z.zone.name.toLowerCase().includes(searchQuery.trim().toLowerCase()))
+    : zones;
   const recenterMap = () => {
     mapRef.current?.animateToRegion(
       {
@@ -369,15 +400,39 @@ export function MapScreen({ navigation }: { navigation: any }): JSX.Element {
 
         {/* Map Attribution */}
         <View style={styles.attributionBadge}>
-          <Text style={styles.attributionText}>© OpenStreetMap • ParkSMART</Text>
+          <Text style={styles.attributionText}>© OpenStreetMap contributors • ParkSMART</Text>
         </View>
       </View>
 
       {/* 2. Zone List Section */}
       <View style={styles.listContainer}>
+        {locationDenied && (
+          <View style={styles.manualSearchBox}>
+            <Text style={styles.manualSearchTitle}>Location access denied — search or pick an area</Text>
+            <TextInput
+              style={styles.manualSearchInput}
+              placeholder="Search zone name (e.g. Janpath, Patia)"
+              placeholderTextColor="#64748B"
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+            />
+            <View style={styles.presetChipsRow}>
+              {MANUAL_AREA_PRESETS.map((preset) => (
+                <TouchableOpacity
+                  key={preset.label}
+                  style={styles.presetChip}
+                  onPress={() => selectManualArea(preset.label, preset.coords)}
+                >
+                  <Text style={styles.presetChipText}>{preset.label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        )}
+
         <View style={styles.listHeaderRow}>
           <Text style={styles.listTitle}>NEARBY PARKING ZONES</Text>
-          <Text style={styles.zoneCountText}>{zones.length} Found</Text>
+          <Text style={styles.zoneCountText}>{filteredZones.length} Found</Text>
         </View>
 
         {error && (
@@ -393,7 +448,7 @@ export function MapScreen({ navigation }: { navigation: any }): JSX.Element {
           </View>
         ) : (
           <FlatList
-            data={zones}
+            data={filteredZones}
             keyExtractor={(item) => item.zone.id}
             renderItem={renderZoneItem}
             contentContainerStyle={styles.listContent}
@@ -662,5 +717,47 @@ const styles = StyleSheet.create({
   emptyText: {
     color: "#64748B",
     fontSize: 14,
+  },
+  manualSearchBox: {
+    backgroundColor: "#1E293B",
+    marginHorizontal: 16,
+    marginBottom: 10,
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#334155",
+  },
+  manualSearchTitle: {
+    color: "#FDE68A",
+    fontSize: 11,
+    fontWeight: "700",
+    marginBottom: 6,
+  },
+  manualSearchInput: {
+    backgroundColor: "#0F172A",
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#334155",
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    color: "#F8FAFC",
+    fontSize: 12,
+    marginBottom: 8,
+  },
+  presetChipsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  presetChip: {
+    backgroundColor: "#334155",
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+  },
+  presetChipText: {
+    color: "#E2E8F0",
+    fontSize: 11,
+    fontWeight: "600",
   },
 });

@@ -23,26 +23,27 @@ import {
 } from "./types";
 
 /**
- * Day 3 Cutover: USE_MOCK set to false.
- * Directs traffic to live FastAPI backend at API_BASE.
- * If backend is not running or unreachable during mobile testing, seamlessly falls back
- * to local mock handling so the app never shows blank screens.
+ * Standalone demo & test mode: enabled only in __DEV__ unless EXPO_PUBLIC_USE_MOCK=false.
  */
-/**
- * Standalone demo & test mode: defaults to true so mobile app runs with zero latency
- * and no network timeout warnings when backend is offline.
- * Set EXPO_PUBLIC_USE_MOCK=false in .env.local to target live FastAPI backend.
- */
-export const USE_MOCK = process.env.EXPO_PUBLIC_USE_MOCK === "false" ? false : true;
-export const API_BASE = process.env.EXPO_PUBLIC_API_URL || "http://10.0.2.2:8000/api/v1";
+export const USE_MOCK = __DEV__ && process.env.EXPO_PUBLIC_USE_MOCK !== "false";
+export const API_BASE =
+  process.env.EXPO_PUBLIC_API_BASE ||
+  process.env.EXPO_PUBLIC_API_URL ||
+  "http://10.0.2.2:8000/api/v1";
+
+function assertHttpsInProd(): void {
+  if (!__DEV__ && !API_BASE.startsWith("https://")) {
+    throw new ApiError(0, "INSECURE_TRANSPORT", "HTTPS is required outside development.");
+  }
+}
 
 export class ApiError extends Error {
   status: number;
   code: string;
-  details: Record<string, any> | null;
+  details: unknown;
   requestId: string | null;
 
-  constructor(status: number, code: string, message: string, details: Record<string, any> | null = null, requestId: string | null = null) {
+  constructor(status: number, code: string, message: string, details: unknown = null, requestId: string | null = null) {
     super(message);
     this.name = "ApiError";
     this.status = status;
@@ -87,7 +88,11 @@ export function describeApiError(err: unknown): string {
       return err.message || "Invalid input data.";
     }
     if (err.status === 429) {
-      const retryAfter = err.details?.retry_after_s ? ` (retry in ${err.details.retry_after_s}s)` : "";
+      const detailsObj =
+        typeof err.details === "object" && err.details !== null
+          ? (err.details as { retry_after_s?: number })
+          : null;
+      const retryAfter = detailsObj?.retry_after_s ? ` (retry in ${detailsObj.retry_after_s}s)` : "";
       return `Too many requests. Please wait a moment${retryAfter}.`;
     }
     if (err.status === 503) {
@@ -169,6 +174,7 @@ export async function refreshTokens(): Promise<boolean> {
         return true;
       }
 
+      assertHttpsInProd();
       const res = await fetch(`${API_BASE}/auth/refresh`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -214,8 +220,10 @@ export async function api<T>(path: string, options: RequestInitOptions = {}): Pr
     return handleMockRequest<T>(path, options);
   }
 
-  // If backend was recently unreachable, fast-fail to mock router to prevent 10-30s TCP hangs
-  if (Date.now() - lastBackendFailureTime < CIRCUIT_BREAKER_COOLDOWN_MS) {
+  assertHttpsInProd();
+
+  // In development, fast-fail to mock router for 10s if local backend is unreachable
+  if (__DEV__ && Date.now() - lastBackendFailureTime < CIRCUIT_BREAKER_COOLDOWN_MS) {
     return handleMockRequest<T>(path, options);
   }
 
@@ -263,17 +271,19 @@ export async function api<T>(path: string, options: RequestInitOptions = {}): Pr
     lastBackendFailureTime = 0; // Backend is healthy
   } catch (networkErr) {
     if (timeoutId) clearTimeout(timeoutId);
-    lastBackendFailureTime = Date.now();
-    // If backend is offline or unreachable in local mobile sandbox, fallback to mock router gracefully
-    console.warn(`[API] Network request to ${url} failed or timed out, falling back to mock:`, networkErr);
-    return handleMockRequest<T>(path, options);
+    if (__DEV__) {
+      lastBackendFailureTime = Date.now();
+      console.warn(`[API] Network request to ${url} failed or timed out, falling back to mock:`, networkErr);
+      return handleMockRequest<T>(path, options);
+    }
+    throw new ApiError(0, "NETWORK_ERROR", networkErr instanceof Error ? networkErr.message : "Network request failed");
   }
 
   // Handle 401 expired rotation retry
   if (res.status === 401 && auth) {
-    let errBody: any = null;
+    let errBody: { error?: { code?: string } } | null = null;
     try {
-      errBody = await res.clone().json();
+      errBody = (await res.clone().json()) as { error?: { code?: string } };
     } catch {
       // ignore
     }
@@ -310,6 +320,31 @@ export async function api<T>(path: string, options: RequestInitOptions = {}): Pr
   return resJson as T;
 }
 
+type SseCustomEvent =
+  | "bay_changed"
+  | "zone_summary"
+  | "crowd_changed"
+  | "forecast_updated"
+  | "device_health"
+  | "maintenance_changed"
+  | "reservation_changed"
+  | "notification"
+  | "auth_expired"
+  | "resync";
+
+const SSE_EVENTS: SseCustomEvent[] = [
+  "bay_changed",
+  "zone_summary",
+  "crowd_changed",
+  "forecast_updated",
+  "device_health",
+  "maintenance_changed",
+  "reservation_changed",
+  "notification",
+  "auth_expired",
+  "resync",
+];
+
 /**
  * SSE Live Stream connection manager using react-native-sse
  * Subscribes while focused, pauses on background, auto-reconnects with Last-Event-ID
@@ -320,7 +355,7 @@ export function openStream(opts: {
   onState?: (connected: boolean) => void;
 }): () => void {
   let isClosed = false;
-  let eventSource: EventSource | null = null;
+  let eventSource: EventSource<SseCustomEvent> | null = null;
   let lastEventId: string | null = null;
   let reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
   let retryCount = 0;
@@ -356,6 +391,10 @@ export function openStream(opts: {
 
   function connect() {
     if (isClosed) return;
+    if (!__DEV__ && !API_BASE.startsWith("https://")) {
+      opts.onState?.(false);
+      return;
+    }
 
     const token = getAccessToken();
     const headers: Record<string, string> = {
@@ -369,7 +408,7 @@ export function openStream(opts: {
     }
 
     try {
-      eventSource = new EventSource(`${API_BASE}/stream`, {
+      eventSource = new EventSource<SseCustomEvent>(`${API_BASE}/stream`, {
         headers,
         pollingInterval: 0,
       });
@@ -379,7 +418,7 @@ export function openStream(opts: {
         opts.onState?.(true);
       });
 
-      const handleIncoming = (e: any) => {
+      const handleIncoming = (e: { type?: string; data?: string | null; lastEventId?: string | null }) => {
         if (e.lastEventId) {
           lastEventId = e.lastEventId;
         }
@@ -402,18 +441,7 @@ export function openStream(opts: {
         }
       };
 
-      [
-        "bay_changed",
-        "zone_summary",
-        "crowd_changed",
-        "forecast_updated",
-        "device_health",
-        "maintenance_changed",
-        "reservation_changed",
-        "notification",
-        "auth_expired",
-        "resync",
-      ].forEach((evName) => {
+      SSE_EVENTS.forEach((evName) => {
         eventSource?.addEventListener(evName, handleIncoming);
       });
 

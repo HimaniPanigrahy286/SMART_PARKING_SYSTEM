@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import Any
 
 import numpy as np
+
 from app.modules.forecast.baselines import ForecastPoint, parse_to_utc
 
 logger = logging.getLogger("parksmart.forecast.evaluation")

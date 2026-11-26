@@ -418,21 +418,33 @@ export function ZoneDetailScreen({ navigation }: { navigation: any }): JSX.Eleme
 
       {/* 5. Advance Parking Reservation Action */}
       <View style={styles.actionCard}>
-        <TouchableOpacity
-          style={[styles.reserveButton, submitting && styles.reserveButtonDisabled]}
-          onPress={handleCreateReservation}
-          disabled={submitting}
-          activeOpacity={0.8}
-        >
-          {submitting ? (
-            <ActivityIndicator color="#FFFFFF" />
-          ) : (
-            <Text style={styles.reserveButtonText}>⚡ Reserve Parking Slot Now</Text>
-          )}
-        </TouchableOpacity>
-        <Text style={styles.disclaimerText}>
-          Exclusion constraints guarantee anti-overlap. Cancel up to 15m prior without penalty.
-        </Text>
+        {(() => {
+          const bookingDisabled =
+            !zone.reservations_enabled || !facilities.some((f) => f.supports_reservation);
+          return (
+            <>
+              <TouchableOpacity
+                style={[styles.reserveButton, (submitting || bookingDisabled) && styles.reserveButtonDisabled]}
+                onPress={handleCreateReservation}
+                disabled={submitting || bookingDisabled}
+                activeOpacity={0.8}
+              >
+                {submitting ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.reserveButtonText}>
+                    {bookingDisabled ? "Reservations Disabled for This Zone" : "⚡ Reserve Parking Slot Now"}
+                  </Text>
+                )}
+              </TouchableOpacity>
+              <Text style={styles.disclaimerText}>
+                {bookingDisabled
+                  ? "Advance reservations are not enabled at this zone."
+                  : "Exclusion constraints guarantee anti-overlap. Cancel up to 15m prior without penalty."}
+              </Text>
+            </>
+          );
+        })()}
       </View>
     </ScrollView>
   );

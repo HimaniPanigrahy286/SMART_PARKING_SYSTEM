@@ -29,11 +29,11 @@ for p in (str(backend_dir), str(root_dir)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+from simulator.profiles import generate_occupancy_message
+
 from app.modules.ingestion import dedup
 from app.modules.ingestion import repository as repo
 from app.modules.ingestion.mqtt_consumer import MqttConsumer
-
-from simulator.profiles import generate_occupancy_message
 
 
 class IntegrationMockDatabase:

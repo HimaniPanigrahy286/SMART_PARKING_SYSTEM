@@ -27,6 +27,10 @@ for p in (str(root_dir), str(backend_dir)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+from edge.calibration import CameraCalibrator, polygon_area, validate_roi_polygon
+from edge.health import EdgeHealthMonitor
+from simulator.generate_history import generate_hourly_zone_history
+
 from app.modules.forecast.repository import ForecastRepository
 from app.modules.forecast.router import (
     handle_get_forecast_models,
@@ -35,10 +39,6 @@ from app.modules.forecast.router import (
 from app.modules.forecast.service import generate_forecast_for_zone
 from app.workers.aggregation_job import aggregate_raw_observations
 from app.workers.forecast_job import run_forecast_job_for_zones
-
-from edge.calibration import CameraCalibrator, polygon_area, validate_roi_polygon
-from edge.health import EdgeHealthMonitor
-from simulator.generate_history import generate_hourly_zone_history
 
 
 class TestForecastServiceAndWorkers(unittest.TestCase):

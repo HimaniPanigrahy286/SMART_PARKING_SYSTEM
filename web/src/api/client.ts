@@ -31,7 +31,7 @@ export function describeApiError(err: unknown): string {
   if (err instanceof ApiError) {
     switch (err.code) {
       case "BOOKING_OVERLAP":
-        return "No bay available for the requested time";
+        return "No bay is free for that time - choose another slot";
       case "AUTH_INVALID_CREDENTIALS":
         return "Invalid email or password";
       case "ACCOUNT_PENDING_APPROVAL":

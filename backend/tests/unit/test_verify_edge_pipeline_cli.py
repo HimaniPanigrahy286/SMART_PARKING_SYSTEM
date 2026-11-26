@@ -34,14 +34,14 @@ for p in (str(root_dir), str(backend_dir)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from app.modules.ingestion import validator
-
 from edge.config import MqttConfig
 from edge.detector import verify_model_classes
 from edge.publisher import EdgeTelemetryPublisher
 from scripts.verify_edge_pipeline import (
     main as verify_pipeline_main,
 )
+
+from app.modules.ingestion import validator
 
 
 class TestVerifyEdgePipelineCli(unittest.TestCase):

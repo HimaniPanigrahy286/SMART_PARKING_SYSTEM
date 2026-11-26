@@ -2,17 +2,41 @@ import React, { useState, useContext } from "react";
 import { Routes, Route, Navigate, Outlet, NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "./auth/AuthContext";
 import { RequireRole } from "./auth/RequireRole";
-import { SimulatedContext, DataBadge } from "./components/DataBadge";
-import { ZoneMap } from "./components/ZoneMap";
+import { SimulatedContext } from "./components/DataBadge";
 import { USE_MOCK, describeApiError } from "./api/client";
-import { MOCK_ZONES, MOCK_LIVE } from "./api/mock";
+import OverviewPage from "./municipal/OverviewPage";
+import LiveZonesPage from "./municipal/LiveZonesPage";
+import CrowdAnalyticsPage from "./municipal/CrowdAnalyticsPage";
+import PredictivePage from "./municipal/PredictivePage";
+import OperationsPage from "./municipal/OperationsPage";
+import ReportsPage from "./municipal/ReportsPage";
+import ZoneAdminPage from "./municipal/ZoneAdminPage";
+import DevicesPage from "./field/DevicesPage";
+import MaintenancePage from "./field/MaintenancePage";
+import BookingsPage from "./business/BookingsPage";
+import LoadingZonesPage from "./business/LoadingZonesPage";
 import type { Role, RegisterBody } from "./api/types";
+
+// --- Role-based Home Path Helper ---
+export function getHomePath(roles: ReadonlySet<Role>): string {
+  if (roles.has("field_operator")) {
+    return "/field/devices";
+  }
+  if (roles.has("municipal_admin") || roles.has("system_admin")) {
+    return "/municipal/overview";
+  }
+  if (roles.has("business_operator")) {
+    return "/business/bookings";
+  }
+  return "/login";
+}
 
 // --- Layout with Role-based Navigation & Simulated Data Banner ---
 function Layout(): JSX.Element {
   const { user, roles, logout } = useAuth();
   const { simulatedCount } = useContext(SimulatedContext);
 
+  const homePath = getHomePath(roles);
   const isMunicipal = roles.has("municipal_admin") || roles.has("system_admin");
   const isField = roles.has("field_operator") || roles.has("system_admin");
   const isBusiness = roles.has("business_operator");
@@ -50,8 +74,20 @@ function Layout(): JSX.Element {
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: "1.5rem" }}>
-          <span style={{ fontSize: "1.25rem", fontWeight: 800, letterSpacing: "-0.025em" }}>ParkSMART</span>
-          <span style={{ fontSize: "0.85rem", color: "#94a3b8" }}>Web Dashboard</span>
+          <NavLink
+            to={homePath}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "1.5rem",
+              textDecoration: "none",
+              color: "inherit",
+              cursor: "pointer",
+            }}
+          >
+            <span style={{ fontSize: "1.25rem", fontWeight: 800, letterSpacing: "-0.025em" }}>ParkSMART</span>
+            <span style={{ fontSize: "0.85rem", color: "#94a3b8" }}>Web Dashboard</span>
+          </NavLink>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
@@ -159,18 +195,6 @@ function HomeRedirect(): JSX.Element {
     return <Navigate to="/login" replace />;
   }
 
-  if (roles.has("municipal_admin") || roles.has("system_admin")) {
-    return <Navigate to="/municipal/overview" replace />;
-  }
-
-  if (roles.has("field_operator")) {
-    return <Navigate to="/field/devices" replace />;
-  }
-
-  if (roles.has("business_operator")) {
-    return <Navigate to="/business/bookings" replace />;
-  }
-
   if (roles.has("driver")) {
     return (
       <div style={{ padding: "3rem", textAlign: "center" }}>
@@ -180,14 +204,15 @@ function HomeRedirect(): JSX.Element {
     );
   }
 
-  return <Navigate to="/login" replace />;
+  return <Navigate to={getHomePath(roles)} replace />;
 }
 
 // --- Login Page ---
 function LoginPage(): JSX.Element {
-  const { login, status } = useAuth();
+  const { login, status, roles } = useAuth();
   const location = useLocation();
-  const from = (location.state as { from?: { pathname: string } })?.from?.pathname || "/";
+  const from = (location.state as { from?: { pathname: string } })?.from?.pathname;
+  const target = from && from !== "/" ? from : getHomePath(roles);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -198,7 +223,7 @@ function LoginPage(): JSX.Element {
   const canShowDemo = (import.meta.env.DEV || USE_MOCK) && Boolean(demoPassword);
 
   if (status === "authenticated") {
-    return <Navigate to={from} replace />;
+    return <Navigate to={target} replace />;
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -487,77 +512,7 @@ function RegisterPage(): JSX.Element {
   );
 }
 
-// --- Placeholder & View Pages for Day 1 Testing ---
-function MunicipalOverviewPlaceholder(): JSX.Element {
-  const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
-
-  return (
-    <div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
-        <div>
-          <h1 style={{ margin: "0 0 0.25rem 0", fontSize: "1.5rem", color: "#0f172a" }}>Municipal Overview</h1>
-          <p style={{ margin: 0, color: "#64748b", fontSize: "0.875rem" }}>City-wide smart parking & traffic status (Bhubaneswar)</p>
-        </div>
-        <DataBadge dataState="live" provenance="simulated" observedAt={new Date().toISOString()} />
-      </div>
-
-      <div style={{ marginBottom: "1.5rem" }}>
-        <h3 style={{ fontSize: "1.1rem", marginBottom: "0.5rem" }}>Active Parking Zones (OSM Map)</h3>
-        <ZoneMap
-          zones={MOCK_ZONES}
-          live={MOCK_LIVE}
-          selectedId={selectedZoneId}
-          onSelect={(id) => setSelectedZoneId(id)}
-          height="400px"
-        />
-      </div>
-
-      <div style={{ border: "1px solid #e2e8f0", borderRadius: "8px", padding: "1rem", backgroundColor: "#f8fafc" }}>
-        <h4 style={{ margin: "0 0 0.5rem 0" }}>Zone Telemetry Summary</h4>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: "1rem" }}>
-          {MOCK_ZONES.map((zone) => {
-            const live = MOCK_LIVE[zone.id];
-            return (
-              <div
-                key={zone.id}
-                onClick={() => setSelectedZoneId(zone.id)}
-                style={{
-                  padding: "0.75rem",
-                  backgroundColor: "#ffffff",
-                  borderRadius: "6px",
-                  border: selectedZoneId === zone.id ? "2px solid #2563eb" : "1px solid #cbd5e1",
-                  cursor: "pointer",
-                }}
-              >
-                <div style={{ fontWeight: 700, fontSize: "0.95rem" }}>{zone.name}</div>
-                <div style={{ fontSize: "0.8rem", color: "#64748b", margin: "0.25rem 0" }}>Kind: {zone.kind} | Capacity: {zone.capacity}</div>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "0.5rem" }}>
-                  <span style={{ fontSize: "0.85rem" }}>
-                    Available: {live?.available_bays !== null && live?.available_bays !== undefined ? live.available_bays : "—"}
-                  </span>
-                  <DataBadge dataState={live?.data_state} provenance={live?.provenance} compact />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function PagePlaceholder({ title, note }: { title: string; note: string }): JSX.Element {
-  return (
-    <div>
-      <h1 style={{ fontSize: "1.5rem", color: "#0f172a", marginBottom: "0.5rem" }}>{title}</h1>
-      <p style={{ color: "#64748b" }}>{note}</p>
-      <div style={{ marginTop: "1rem" }}>
-        <DataBadge dataState="live" provenance="simulated" />
-      </div>
-    </div>
-  );
-}
-
+// --- Placeholder & View Pages for Testing ---
 function ForbiddenPage(): JSX.Element {
   return (
     <div style={{ padding: "3rem", textAlign: "center" }}>
@@ -568,11 +523,14 @@ function ForbiddenPage(): JSX.Element {
 }
 
 function NotFoundPage(): JSX.Element {
+  const { roles } = useAuth();
+  const homePath = getHomePath(roles);
+
   return (
     <div style={{ padding: "3rem", textAlign: "center" }}>
       <h2>404 - Page Not Found</h2>
       <p>The page you requested does not exist.</p>
-      <NavLink to="/">Return Home</NavLink>
+      <NavLink to={homePath}>Return Home</NavLink>
     </div>
   );
 }
@@ -587,12 +545,15 @@ export default function App(): JSX.Element {
 
       {/* Role-Protected Layout */}
       <Route element={<Layout />}>
+        {/* Index route redirects to role-based home */}
+        <Route index element={<HomeRedirect />} />
+
         {/* Municipal Routes */}
         <Route
           path="/municipal/overview"
           element={
             <RequireRole roles={["municipal_admin", "system_admin"]}>
-              <MunicipalOverviewPlaceholder />
+              <OverviewPage />
             </RequireRole>
           }
         />
@@ -600,7 +561,7 @@ export default function App(): JSX.Element {
           path="/municipal/live"
           element={
             <RequireRole roles={["municipal_admin", "system_admin"]}>
-              <PagePlaceholder title="Live Zones" note="Municipal Live Zones Bay Inspector (Day 2)" />
+              <LiveZonesPage />
             </RequireRole>
           }
         />
@@ -608,7 +569,7 @@ export default function App(): JSX.Element {
           path="/municipal/crowd"
           element={
             <RequireRole roles={["municipal_admin", "system_admin"]}>
-              <PagePlaceholder title="Crowd Analytics" note="Crowd & Traffic Analytics (Day 3)" />
+              <CrowdAnalyticsPage />
             </RequireRole>
           }
         />
@@ -616,7 +577,7 @@ export default function App(): JSX.Element {
           path="/municipal/predictive"
           element={
             <RequireRole roles={["municipal_admin", "system_admin"]}>
-              <PagePlaceholder title="Predictive Analytics" note="Demand Forecasts & Model Registry (Day 3)" />
+              <PredictivePage />
             </RequireRole>
           }
         />
@@ -624,7 +585,7 @@ export default function App(): JSX.Element {
           path="/municipal/operations"
           element={
             <RequireRole roles={["municipal_admin", "system_admin"]}>
-              <PagePlaceholder title="Operations" note="Camera Health & Manual Bay Overrides (Day 3)" />
+              <OperationsPage />
             </RequireRole>
           }
         />
@@ -632,7 +593,7 @@ export default function App(): JSX.Element {
           path="/municipal/reports"
           element={
             <RequireRole roles={["municipal_admin", "system_admin"]}>
-              <PagePlaceholder title="Reports" note="Operational CSV/JSON Reports (Day 4)" />
+              <ReportsPage />
             </RequireRole>
           }
         />
@@ -640,7 +601,7 @@ export default function App(): JSX.Element {
           path="/municipal/zones"
           element={
             <RequireRole roles={["municipal_admin", "system_admin"]}>
-              <PagePlaceholder title="Zone Admin" note="Zone & Facility Administration (Day 4)" />
+              <ZoneAdminPage />
             </RequireRole>
           }
         />
@@ -650,7 +611,7 @@ export default function App(): JSX.Element {
           path="/field/devices"
           element={
             <RequireRole roles={["field_operator", "system_admin"]}>
-              <PagePlaceholder title="Field Devices" note="Camera Registration & ROI Mapping (Day 4)" />
+              <DevicesPage />
             </RequireRole>
           }
         />
@@ -658,7 +619,7 @@ export default function App(): JSX.Element {
           path="/field/maintenance"
           element={
             <RequireRole roles={["field_operator", "system_admin"]}>
-              <PagePlaceholder title="Maintenance" note="Maintenance Events & Troubleshooting (Day 4)" />
+              <MaintenancePage />
             </RequireRole>
           }
         />
@@ -668,7 +629,7 @@ export default function App(): JSX.Element {
           path="/business/bookings"
           element={
             <RequireRole roles={["business_operator"]}>
-              <PagePlaceholder title="Commercial Bookings" note="Business Loading Bookings (Day 2)" />
+              <BookingsPage />
             </RequireRole>
           }
         />
@@ -676,7 +637,7 @@ export default function App(): JSX.Element {
           path="/business/loading-zones"
           element={
             <RequireRole roles={["business_operator"]}>
-              <PagePlaceholder title="Loading Zones" note="Commercial Loading Discovery & Reservation (Day 2)" />
+              <LoadingZonesPage />
             </RequireRole>
           }
         />

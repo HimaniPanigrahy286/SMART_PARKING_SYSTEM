@@ -66,11 +66,11 @@ export function BookingsScreen(): JSX.Element {
 
   const visible = useMemo(() => bookings.filter((b) => matchesFilter(b.status, filter)), [bookings, filter]);
 
-  // Status transitions: never DELETE, always POST .../status
+  // Status transitions: never DELETE, always PATCH .../status
   const handleTransition = async (id: string, toStatus: ReservationStatus) => {
     setBusyId(id);
     try {
-      await api<ReservationOut>(`/parking-reservations/${id}/status`, { method: "POST", body: { to_status: toStatus } });
+      await api<ReservationOut>(`/parking-reservations/${id}/status`, { method: "PATCH", body: { to_status: toStatus } });
       await fetchBookings();
     } catch (err) {
       Alert.alert("Action Failed", describeApiError(err));

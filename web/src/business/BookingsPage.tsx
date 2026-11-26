@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import type { BayOut, Page, ReservationOut, ReservationStatus, ZoneOut } from "../api/types";
+import type { Page, ReservationStatus, ZoneOut } from "../api/types";
+import type { BusinessBayOut, BusinessReservationOut } from "./businessApi";
 import {
   ACTIVE_STATUSES,
   CANCELLED_STATUSES,
@@ -32,7 +33,7 @@ const td: React.CSSProperties = { padding: "10px 12px", fontSize: 13, borderBott
 const btn = (bg: string): React.CSSProperties => ({ background: bg, color: "#fff", border: 0, borderRadius: 6, padding: "5px 10px", fontSize: 12, fontWeight: 700, cursor: "pointer", marginRight: 6 });
 
 export function BookingsPage(): JSX.Element {
-  const [items, setItems] = useState<ReservationOut[]>([]);
+  const [items, setItems] = useState<BusinessReservationOut[]>([]);
   const [bayLabels, setBayLabels] = useState<Record<string, string>>({});
   const [filter, setFilter] = useState<Filter>("all");
   const [loading, setLoading] = useState(true);
@@ -41,7 +42,7 @@ export function BookingsPage(): JSX.Element {
 
   const load = useCallback(async () => {
     try {
-      const page = await bizApi<Page<ReservationOut>>("/loading/reservations");
+      const page = await bizApi<Page<BusinessReservationOut>>("/loading/reservations");
       setItems(page.items);
       setError(null);
     } catch (e) {
@@ -57,7 +58,7 @@ export function BookingsPage(): JSX.Element {
     (async () => {
       try {
         const zones = (await bizApi<ZoneOut[]>("/loading/zones")).filter((z) => z.kind === "loading" || z.kind === "mixed");
-        const lists = await Promise.all(zones.map((z) => bizApi<BayOut[]>(`/loading/zones/${z.id}/bays`).then((b) => ({ z, b }))));
+        const lists = await Promise.all(zones.map((z) => bizApi<BusinessBayOut[]>(`/loading/zones/${z.id}/bays`).then((b) => ({ z, b }))));
         if (!alive) return;
         const map: Record<string, string> = {};
         lists.forEach(({ z, b }) => b.forEach((bay) => (map[bay.id] = `${bay.code} · ${z.name}`)));
@@ -76,11 +77,11 @@ export function BookingsPage(): JSX.Element {
 
   const visible = useMemo(() => items.filter((r) => matches(r.status, filter)), [items, filter]);
 
-  const transition = async (r: ReservationOut, to: ReservationStatus) => {
+  const transition = async (r: BusinessReservationOut, to: ReservationStatus) => {
     if (to === "cancelled" && !window.confirm(`Cancel ${r.reference}? This frees the bay.`)) return;
     setBusyId(r.id);
     try {
-      const updated = await bizApi<ReservationOut>(`/loading/reservations/${r.id}/status`, { method: "POST", body: { to_status: to } });
+      const updated = await bizApi<BusinessReservationOut>(`/loading/reservations/${r.id}/status`, { method: "POST", body: { to_status: to } });
       setItems((prev) => prev.map((x) => (x.id === r.id ? updated : x))); // local update; SSE/poll reconciles
       setError(null);
     } catch (e) {
@@ -108,7 +109,7 @@ export function BookingsPage(): JSX.Element {
         <table style={{ borderCollapse: "collapse", width: "100%" }}>
           <thead>
             <tr>
-              {["REFERENCE", "BAY", "VEHICLE", "SCHEDULE (IST)", "DELIVERY", "STATUS", "ACTIONS"].map((h) => (
+              {["REFERENCE", "BAY", "VEHICLE", "SCHEDULE (IST)", "STATUS", "ACTIONS"].map((h) => (
                 <th key={h} style={th}>{h}</th>
               ))}
             </tr>
@@ -124,10 +125,6 @@ export function BookingsPage(): JSX.Element {
                   <td style={td}>
                     <div style={{ color: theme.muted, fontSize: 11 }}>{fmtIstDate(r.start)}</div>
                     {fmtIstRange(r.start, r.end)}
-                  </td>
-                  <td style={td}>
-                    {r.delivery_info?.description ?? "—"}
-                    {r.delivery_info?.goods_type && <div style={{ color: theme.muted, fontSize: 11 }}>{r.delivery_info.goods_type}</div>}
                   </td>
                   <td style={td}>
                     <span style={{ background: BADGE[r.status], padding: "2px 8px", borderRadius: 6, fontSize: 11, fontWeight: 800 }}>
@@ -156,7 +153,7 @@ export function BookingsPage(): JSX.Element {
               );
             })}
             {!loading && visible.length === 0 && (
-              <tr><td style={{ ...td, color: theme.muted }} colSpan={7}>No loading reservations in this view.</td></tr>
+              <tr><td style={{ ...td, color: theme.muted }} colSpan={6}>No loading reservations in this view.</td></tr>
             )}
           </tbody>
         </table>

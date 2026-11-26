@@ -28,6 +28,8 @@ for p in (str(root_dir), str(backend_dir)):
         sys.path.insert(0, p)
 
 import numpy as np
+from simulator.generate_history import generate_hourly_zone_history
+
 from app.modules.forecast import (
     MIN_HISTORY_DAYS,
     ForecastRepository,
@@ -36,8 +38,6 @@ from app.modules.forecast import (
     point_forecast,
 )
 from app.workers.forecast_job import run_forecast_job_for_zones
-
-from simulator.generate_history import generate_hourly_zone_history
 
 
 class TestForecastDownstreamIntegration(unittest.TestCase):

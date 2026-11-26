@@ -29,19 +29,19 @@ for p in (str(root_dir), str(backend_dir)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from app.modules.forecast.repository import ForecastRepository
-from app.workers.aggregation_job import (
-    AggregationStore,
-    aggregate_raw_observations,
-    run_aggregation_job,
-)
-
 from simulator.generate_history import (
     DEFAULT_ZONES,
     generate_hourly_zone_history,
     generate_multi_zone_history,
     merge_history_records,
     seed_zone_history_to_repository,
+)
+
+from app.modules.forecast.repository import ForecastRepository
+from app.workers.aggregation_job import (
+    AggregationStore,
+    aggregate_raw_observations,
+    run_aggregation_job,
 )
 
 

@@ -26,6 +26,8 @@ for p in (str(root_dir), str(backend_dir)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+from simulator.generate_history import generate_hourly_zone_history
+
 from app.modules.forecast.baselines import (
     ForecastPoint,
     HistoricAverageBaseline,
@@ -41,8 +43,6 @@ from app.modules.forecast.evaluation import (
 from app.modules.forecast.repository import ForecastRepository
 from app.modules.forecast.service import generate_forecast_for_zone
 
-from simulator.generate_history import generate_hourly_zone_history
-
 
 class TestForecastingBaselines(unittest.TestCase):
     """Tests for forecasting baseline models and evaluation metrics."""
@@ -54,6 +54,7 @@ class TestForecastingBaselines(unittest.TestCase):
             zone_id=self.zone_id,
             profile_name="commercial_core",
             weeks=4,
+            end_time=datetime(2026, 11, 22, 12, 0, 0, tzinfo=UTC),
             seed=42,
         )
 

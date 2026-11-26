@@ -10,7 +10,6 @@ import uuid
 from datetime import UTC, datetime
 
 import numpy as np
-
 from simulator.profiles import (
     APP_TZ,
     PROFILES,

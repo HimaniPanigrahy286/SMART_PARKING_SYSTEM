@@ -4,20 +4,48 @@ import { useEffect, useRef } from "react";
 import type {
   BayOut,
   LiveEvent,
-  LoadingReservationCreate,
   Page,
   ReservationOut,
   ReservationStatus,
-  VehicleCategory,
   ZoneOut,
 } from "../api/types";
 import { useLiveStream } from "../realtime/useLiveStream";
+
+// TEMP until types.ts updated
+export type BusinessVehicleCategory =
+  | "two_wheeler"
+  | "car"
+  | "auto_rickshaw"
+  | "lcv"
+  | "hcv"
+  | "bus";
+
+// TEMP until types.ts updated
+export interface BusinessBayOut extends Omit<BayOut, "permitted_vehicle_categories"> {
+  permitted_vehicle_categories: BusinessVehicleCategory[];
+}
+
+// TEMP until types.ts updated
+export interface BusinessLoadingReservationCreate {
+  zone_id: string;
+  bay_id?: string | null;
+  business_id: string;
+  vehicle_category: BusinessVehicleCategory;
+  start: string;
+  end: string;
+  delivery_manifest_ref?: string | null;
+}
+
+// TEMP until types.ts updated
+export interface BusinessReservationOut extends Omit<ReservationOut, "vehicle_category"> {
+  vehicle_category: BusinessVehicleCategory;
+}
 
 /**
  * USE_MOCK: Set to false to cut over to live FastAPI backend (/api/v1).
  * When true, businessApi serves rich in-memory Bhubaneswar loading mock data with overlap validation.
  */
-export const USE_MOCK = false;
+export const USE_MOCK = import.meta.env.DEV && import.meta.env.VITE_USE_MOCK !== "false";
 const API_BASE = "/api/v1";
 
 export const theme = {
@@ -73,7 +101,14 @@ export const fmtIstRange = (s: string, e: string): string => `${fmtIstTime(s)} â
 // ---------- status helpers ----------
 export const ACTIVE_STATUSES: ReservationStatus[] = ["pending", "confirmed", "checked_in", "in_progress"];
 export const CANCELLED_STATUSES: ReservationStatus[] = ["cancelled", "no_show", "expired"];
-export const VEHICLE_CATEGORIES: VehicleCategory[] = ["two_wheeler", "car", "van", "truck", "bus"];
+export const VEHICLE_CATEGORIES: BusinessVehicleCategory[] = [
+  "two_wheeler",
+  "car",
+  "auto_rickshaw",
+  "lcv",
+  "hcv",
+  "bus",
+];
 
 // ---------- transport ----------
 let tokenGetter: () => string | null = () => null;
@@ -113,9 +148,12 @@ export async function bizApi<T>(path: string, opts: Opts = {}): Promise<T> {
       credentials: "include",
     });
   } catch (netErr) {
-    // If backend is currently offline in development or sandbox, fall back seamlessly to mock state
-    console.warn(`[bizApi] Live backend unreachable at ${path}, falling back to mock:`, netErr);
-    return mockRequest<T>(path, opts);
+    if (import.meta.env.DEV) {
+      // If backend is currently offline in development, fall back to mock state
+      console.warn(`[bizApi] Live backend unreachable at ${path}, falling back to mock:`, netErr);
+      return mockRequest<T>(path, opts);
+    }
+    throw new ApiError(0, "NETWORK_ERROR", netErr instanceof Error ? netErr.message : "Network error");
   }
 
   if (res.status === 204) return undefined as T;
@@ -171,14 +209,14 @@ const ZONES: ZoneOut[] = [
   { id: "pz-1", city_id: "c1", name: "Janpath Parking (not loading)", kind: "parking", centroid: { lat: 20.2708, lon: 85.8436 }, operating_schedule: null, crowd_thresholds_configured: true, reservations_enabled: true, capacity: 40, is_active: true },
 ];
 
-const bays = (zoneId: string): BayOut[] =>
+const bays = (zoneId: string): BusinessBayOut[] =>
   [1, 2, 3].map((n) => ({
     id: `${zoneId}-bay${n}`,
     facility_id: `${zoneId}-fac`,
     code: `L${n}`,
     bay_type: "loading" as const,
     location: { lat: 20.27, lon: 85.84 },
-    permitted_vehicle_categories: ["van", "truck", "two_wheeler"] as VehicleCategory[],
+    permitted_vehicle_categories: ["lcv", "hcv", "auto_rickshaw"],
     restrictions: null,
     out_of_service: n === 3,
   }));
@@ -188,25 +226,25 @@ const BLOCKING: ReservationStatus[] = ["pending", "confirmed", "checked_in", "in
 const overlaps = (aS: string, aE: string, bS: string, bE: string): boolean =>
   new Date(aS).getTime() < new Date(bE).getTime() && new Date(aE).getTime() > new Date(bS).getTime();
 
-function seed(): ReservationOut[] {
+function seed(): BusinessReservationOut[] {
   const day = istYmd(new Date());
   const now = new Date().toISOString();
-  const mk = (n: number, bay: string, status: ReservationStatus, s: string, e: string, desc: string, goods: string): ReservationOut => ({
+  const mk = (n: number, bay: string, status: ReservationStatus, s: string, e: string): BusinessReservationOut => ({
     id: `lres-${n}`, reference: `LD-SEED${n}`, kind: "loading", bay_id: bay, status,
-    start: istInstant(day, s), end: istInstant(day, e), vehicle_category: "van", business_id: "biz-demo",
-    delivery_info: { description: desc, goods_type: goods, expected_arrival: istInstant(day, s) },
+    start: istInstant(day, s), end: istInstant(day, e), vehicle_category: "lcv", business_id: "biz-demo",
+    delivery_info: null,
     created_at: now, updated_at: now, checked_in_at: null, started_at: null, completed_at: null, cancelled_at: null,
   });
   return [
-    mk(1, "lz-1-bay1", "confirmed", "09:00", "10:00", "Vegetable restock", "perishables"),
-    mk(2, "lz-1-bay2", "checked_in", "10:00", "11:00", "Hardware delivery", "building material"),
-    mk(3, "lz-1-bay1", "in_progress", "11:00", "12:00", "Packaged snacks", "FMCG"),
-    mk(4, "lz-1-bay2", "completed", "08:00", "09:00", "Dairy drop", "perishables"),
-    mk(5, "lz-1-bay1", "cancelled", "14:00", "15:00", "Furniture pickup", "furniture"),
-    mk(6, "lz-2-bay1", "pending", "12:00", "13:00", "Stationery", "paper goods"),
+    mk(1, "lz-1-bay1", "confirmed", "09:00", "10:00"),
+    mk(2, "lz-1-bay2", "checked_in", "10:00", "11:00"),
+    mk(3, "lz-1-bay1", "in_progress", "11:00", "12:00"),
+    mk(4, "lz-1-bay2", "completed", "08:00", "09:00"),
+    mk(5, "lz-1-bay1", "cancelled", "14:00", "15:00"),
+    mk(6, "lz-2-bay1", "pending", "12:00", "13:00"),
   ];
 }
-const store: ReservationOut[] = seed();
+const store: BusinessReservationOut[] = seed();
 
 const NEXT: Partial<Record<ReservationStatus, ReservationStatus[]>> = {
   confirmed: ["checked_in", "cancelled"],
@@ -224,16 +262,16 @@ async function mockRequest<T>(path: string, o: Opts): Promise<T> {
 
   if (path === "/loading/reservations") {
     if (o.method === "POST") {
-      const b = o.body as LoadingReservationCreate;
+      const b = o.body as BusinessLoadingReservationCreate;
       if (new Date(b.end).getTime() <= new Date(b.start).getTime()) throw new ApiError(422, "VALIDATION_ERROR", "End must be after start.");
       const cands = bays(b.zone_id).filter((x) => !x.out_of_service && x.permitted_vehicle_categories.includes(b.vehicle_category) && (!b.bay_id || x.id === b.bay_id));
       const bay = cands.find((x) => !store.some((r) => r.bay_id === x.id && BLOCKING.includes(r.status) && overlaps(r.start, r.end, b.start, b.end)));
       if (!bay) throw new ApiError(409, "BOOKING_OVERLAP", "Booking conflicts with an existing reservation.");
       const now = new Date().toISOString();
-      const res: ReservationOut = {
+      const res: BusinessReservationOut = {
         id: `lres-${Date.now()}`, reference: `LD-${Math.random().toString(36).slice(2, 8).toUpperCase()}`, kind: "loading",
-        bay_id: bay.id, status: "confirmed", start: b.start, end: b.end, vehicle_category: b.vehicle_category, business_id: "biz-demo",
-        delivery_info: b.delivery_info, created_at: now, updated_at: now, checked_in_at: null, started_at: null, completed_at: null, cancelled_at: null,
+        bay_id: bay.id, status: "confirmed", start: b.start, end: b.end, vehicle_category: b.vehicle_category, business_id: b.business_id || "biz-demo",
+        delivery_info: null, created_at: now, updated_at: now, checked_in_at: null, started_at: null, completed_at: null, cancelled_at: null,
       };
       store.unshift(res);
       notifyReservationChanged();
@@ -241,7 +279,7 @@ async function mockRequest<T>(path: string, o: Opts): Promise<T> {
     }
     const zoneId = o.query?.zone_id ? String(o.query.zone_id) : null;
     const items = store.filter((r) => !zoneId || zoneOfBay(r.bay_id) === zoneId);
-    const page: Page<ReservationOut> = { items, total: items.length, limit: 100, offset: 0 };
+    const page: Page<BusinessReservationOut> = { items, total: items.length, limit: 100, offset: 0 };
     return out(page);
   }
 

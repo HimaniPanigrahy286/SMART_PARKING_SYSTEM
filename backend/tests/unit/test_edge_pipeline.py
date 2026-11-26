@@ -28,8 +28,6 @@ for p in (str(root_dir), str(backend_dir)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from app.modules.ingestion import validator
-
 from edge.aggregator import TelemetryAggregator
 from edge.bay_mapper import BayMapper, point_in_polygon
 from edge.capture import VideoCaptureSource
@@ -41,6 +39,8 @@ from edge.detector import (
     verify_model_classes,
 )
 from edge.publisher import EdgeTelemetryPublisher
+
+from app.modules.ingestion import validator
 
 
 class MockYoloResult:
