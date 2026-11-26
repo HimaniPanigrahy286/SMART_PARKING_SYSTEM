@@ -16,13 +16,8 @@ Verifies:
 from __future__ import annotations
 
 import asyncio
-import json
-import os
 import sys
 import unittest
-import uuid
-from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -33,8 +28,10 @@ for p in (str(root_dir), str(backend_dir)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+from app.modules.ingestion import validator
+
 from edge.aggregator import TelemetryAggregator
-from edge.bay_mapper import BayMapper, point_in_polygon, box_intersects_polygon
+from edge.bay_mapper import BayMapper, point_in_polygon
 from edge.capture import VideoCaptureSource
 from edge.config import EdgeConfig, MqttConfig
 from edge.counter import ObjectCounter
@@ -42,12 +39,8 @@ from edge.detector import (
     Detection,
     YoloDetector,
     verify_model_classes,
-    PERSON_CLASS,
-    VEHICLE_CLASSES,
 )
-from edge.main import run_edge_pipeline
 from edge.publisher import EdgeTelemetryPublisher
-from app.modules.ingestion import validator
 
 
 class MockYoloResult:
@@ -127,7 +120,7 @@ class TestEdgePipeline(unittest.TestCase):
         with cap:
             self.assertTrue(cap.is_opened())
             while True:
-                success, frame, idx = cap.read_frame()
+                success, frame, _idx = cap.read_frame()
                 if not success:
                     break
                 frames_read.append(frame)

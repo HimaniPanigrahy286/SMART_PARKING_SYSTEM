@@ -35,14 +35,12 @@ for p in (str(root_dir), str(backend_dir)):
         sys.path.insert(0, p)
 
 from app.modules.ingestion import validator
-from edge.capture import VideoCaptureSource
-from edge.detector import verify_model_classes
-from edge.aggregator import TelemetryAggregator
-from edge.publisher import EdgeTelemetryPublisher
+
 from edge.config import MqttConfig
+from edge.detector import verify_model_classes
+from edge.publisher import EdgeTelemetryPublisher
 from scripts.verify_edge_pipeline import (
     main as verify_pipeline_main,
-    MockTestModel,
 )
 
 

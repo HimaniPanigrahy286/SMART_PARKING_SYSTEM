@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
 from app.workers.aggregation_job import get_aggregation_store
@@ -95,9 +95,9 @@ class ForecastRepository:
     def get_known_zone_ids(self) -> list[str]:
         """Returns sorted list of known zone UUIDs from history and cache."""
         zones = set(self._zone_history.keys())
-        for zid, _ in self._forecast_cache.keys():
+        for zid, _ in self._forecast_cache:
             zones.add(zid)
-        return sorted(list(zones))
+        return sorted(zones)
 
     def clear(self) -> None:
         self._forecast_cache.clear()

@@ -21,19 +21,16 @@ import sys
 import time
 import unittest
 import uuid
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 # Ensure backend directory in sys.path
 backend_dir = Path(__file__).resolve().parent.parent.parent
 if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
-from app.modules.realtime.hub import Hub, HubEvent, channel_allowed
+from app.modules.realtime.hub import Hub, channel_allowed
 from app.modules.realtime.router import (
-    HEARTBEAT_S,
     extract_bearer_token,
     format_sse,
     stream_generator,

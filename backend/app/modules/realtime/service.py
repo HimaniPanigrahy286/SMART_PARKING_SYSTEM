@@ -15,11 +15,10 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from typing import Any
 
 from app.modules.realtime import repository as repo
-from app.modules.realtime.hub import Hub, HubEvent, channel_allowed
+from app.modules.realtime.hub import Hub
 
 logger = logging.getLogger("parksmart.realtime.service")
 
@@ -113,8 +112,8 @@ def decode_access_token(token: str, secret: str = "CHANGE_ME_MIN_32_CHARS") -> d
     try:
         raw_json = base64.urlsafe_b64decode(payload_b64.encode("utf-8")).decode("utf-8")
         claims = json.loads(raw_json)
-    except Exception as e:
-        raise TokenInvalid(f"Malformed token payload: {e}")
+    except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as e:
+        raise TokenInvalid(f"Malformed token payload: {e}") from e
 
     if not isinstance(claims, dict):
         raise TokenInvalid("Token payload must be a JSON object")

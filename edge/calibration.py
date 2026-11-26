@@ -137,7 +137,7 @@ def load_roi_mapping(mapping_path: str | Path) -> dict[str, Any]:
         raise ValueError(f"Failed to parse ROI mapping JSON from {path}: {e}") from e
 
     if not isinstance(data, dict):
-        raise ValueError(f"Root of ROI mapping must be a JSON object, got {type(data).__name__}")
+        raise TypeError(f"Root of ROI mapping must be a JSON object, got {type(data).__name__}")
 
     return data
 

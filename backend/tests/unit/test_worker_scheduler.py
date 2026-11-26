@@ -13,10 +13,10 @@ Verifies:
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
 import sys
 import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 # Ensure backend and root in sys.path
 root_dir = Path(__file__).resolve().parent.parent.parent.parent
@@ -25,7 +25,7 @@ for p in (str(root_dir), str(backend_dir)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from app.workers.scheduler import ScheduledJob, WorkerScheduler
+from app.workers.scheduler import WorkerScheduler
 
 
 class TestWorkerScheduler(unittest.TestCase):
@@ -117,7 +117,7 @@ class TestWorkerScheduler(unittest.TestCase):
         scheduler.register_job("job1", job1, interval_s=10.0)
         scheduler.register_job("job2", job2, interval_s=60.0)
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         # 1. First run: both are unrun, so both are due
         due1 = asyncio.run(scheduler.run_due_jobs(now=now))

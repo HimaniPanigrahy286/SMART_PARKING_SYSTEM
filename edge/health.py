@@ -17,7 +17,7 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 logger = logging.getLogger("parksmart.edge.health")
@@ -174,7 +174,7 @@ class EdgeHealthMonitor:
         """
         status = self.evaluate_status()
         message_id = msg_id or str(uuid.uuid4())
-        now_ts = ts or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now_ts = ts or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         return {
             "schema_version": 1,

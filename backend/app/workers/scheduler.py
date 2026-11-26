@@ -18,10 +18,11 @@ import inspect
 import logging
 import signal
 import sys
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable, Coroutine
+from typing import Any
 
 # Ensure backend and root directory in sys.path
 root_dir = Path(__file__).resolve().parent.parent.parent.parent
@@ -123,7 +124,7 @@ class WorkerScheduler:
             raise KeyError(f"Job '{name}' is not registered")
 
         logger.debug("Executing scheduled job '%s'...", name)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         job.last_run_at = now
         job.run_count += 1
 
@@ -136,12 +137,12 @@ class WorkerScheduler:
             return res
         except Exception as e:
             job.last_error = str(e)
-            logger.error("Error executing job '%s': %s", name, e, exc_info=True)
+            logger.exception("Error executing job '%s'", name)
             return None
 
     async def run_due_jobs(self, now: datetime | None = None) -> list[str]:
         """Checks registered jobs and executes those whose interval has elapsed."""
-        curr_now = now or datetime.now(timezone.utc)
+        curr_now = now or datetime.now(UTC)
         executed: list[str] = []
 
         for name, job in list(self._jobs.items()):
@@ -183,12 +184,12 @@ class WorkerScheduler:
         while not self._stop_event.is_set():
             try:
                 await self.run_due_jobs()
-            except Exception as e:
-                logger.error("Unhandled scheduler loop error: %s", e, exc_info=True)
+            except Exception:
+                logger.exception("Unhandled scheduler loop error")
 
             try:
                 await asyncio.wait_for(self._stop_event.wait(), timeout=poll_interval_s)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
 
         logger.info("ParkSMART Worker Scheduler terminated cleanly.")

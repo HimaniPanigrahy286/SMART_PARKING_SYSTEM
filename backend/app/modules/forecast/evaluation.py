@@ -11,11 +11,10 @@ Evaluates forecasting baseline models without temporal data leakage:
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
 import numpy as np
-
 from app.modules.forecast.baselines import ForecastPoint, parse_to_utc
 
 logger = logging.getLogger("parksmart.forecast.evaluation")
@@ -194,7 +193,8 @@ def walk_forward_backtest(
             try:
                 parse_to_utc(raw_ts)
                 valid_records.append(r)
-            except Exception:
+            except (ValueError, TypeError) as exc:
+                logger.debug("Skipping record with invalid timestamp %r: %s", raw_ts, exc)
                 continue
 
     if not valid_records:

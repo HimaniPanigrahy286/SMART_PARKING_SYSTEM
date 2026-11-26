@@ -14,15 +14,12 @@ import argparse
 import asyncio
 import logging
 import signal
-import sys
-import time
-from pathlib import Path
 from typing import Any
 
 from edge.aggregator import TelemetryAggregator
 from edge.bay_mapper import BayMapper
 from edge.capture import VideoCaptureSource
-from edge.config import EdgeConfig, UNVALIDATED_NOTICE
+from edge.config import UNVALIDATED_NOTICE, EdgeConfig
 from edge.counter import ObjectCounter
 from edge.detector import YoloDetector
 from edge.publisher import EdgeTelemetryPublisher
@@ -165,7 +162,7 @@ async def run_edge_pipeline(
             await asyncio.sleep(0.001)
 
     except Exception as e:
-        logger.error("Edge pipeline encountered unexpected exception: %s", e, exc_info=True)
+        logger.exception("Edge pipeline encountered unexpected exception")
         aggregator.record_error(str(e))
         err_health = aggregator.build_health_payload(state="degraded")
         await publisher.publish_health(err_health)
@@ -200,7 +197,17 @@ def main() -> None:
             mock_detector = MockTestModel()
         except ImportError:
             class _ContainerMockModel:
-                names = {0: "person", 1: "bicycle", 2: "car", 3: "motorcycle", 4: "airplane", 5: "bus", 6: "train", 7: "truck"}
+                def __init__(self) -> None:
+                    self.names = {
+                        0: "person",
+                        1: "bicycle",
+                        2: "car",
+                        3: "motorcycle",
+                        4: "airplane",
+                        5: "bus",
+                        6: "train",
+                        7: "truck",
+                    }
 
                 def predict(self, **kwargs: object) -> list[Any]:
                     return []

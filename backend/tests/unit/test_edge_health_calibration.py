@@ -25,13 +25,11 @@ Verifies:
 from __future__ import annotations
 
 import json
-import math
 import os
+import sys
 import tempfile
 import unittest
-import uuid
 from pathlib import Path
-import sys
 
 # Ensure root and backend in sys.path
 root_dir = Path(__file__).resolve().parent.parent.parent.parent
@@ -42,16 +40,12 @@ for p in (str(root_dir), str(backend_dir)):
 
 from edge.calibration import (
     CameraCalibrator,
-    compute_bbox_iou,
     load_roi_mapping,
-    polygon_area,
     validate_roi_polygon,
-    UNVALIDATED_DISCLAIMER,
 )
 from edge.health import EdgeHealthMonitor
 from forecast_worker.calibration import (
     calibrate_prediction_intervals,
-    compute_empirical_coverage,
 )
 
 

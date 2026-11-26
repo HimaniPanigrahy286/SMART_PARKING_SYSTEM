@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -50,10 +50,10 @@ def parse_to_utc(ts_input: str | datetime) -> datetime:
     """Parses string or datetime into UTC datetime."""
     if isinstance(ts_input, str):
         # Handle 'Z' or offset
-        return datetime.fromisoformat(ts_input.replace("Z", "+00:00")).astimezone(timezone.utc)
+        return datetime.fromisoformat(ts_input).astimezone(UTC)
     if ts_input.tzinfo is None:
-        return ts_input.replace(tzinfo=timezone.utc)
-    return ts_input.astimezone(timezone.utc)
+        return ts_input.replace(tzinfo=UTC)
+    return ts_input.astimezone(UTC)
 
 
 class HistoricAverageBaseline:
@@ -107,7 +107,8 @@ class HistoricAverageBaseline:
                 continue
             try:
                 ts_utc = parse_to_utc(raw_ts)
-            except Exception:
+            except (ValueError, TypeError) as exc:
+                logger.debug("Skipping record with invalid timestamp %r: %s", raw_ts, exc)
                 continue
 
             all_values.append(v)
@@ -173,7 +174,7 @@ class HistoricAverageBaseline:
                 std_err = self._global_std
 
             # Bounded prediction limits [0.0, 100.0] for occupancy_pct
-            lower = max(0.0, mean - z * std_err) if self.target_metric == "occupancy_pct" else max(0.0, mean - z * std_err)
+            lower = max(0.0, mean - z * std_err)
             upper = min(100.0, mean + z * std_err) if self.target_metric == "occupancy_pct" else (mean + z * std_err)
 
             iso_str = ts_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -253,7 +254,8 @@ class PersistenceBaseline:
                 continue
             try:
                 ts_utc = parse_to_utc(raw_ts)
-            except Exception:
+            except (ValueError, TypeError) as exc:
+                logger.debug("Skipping record with invalid timestamp %r: %s", raw_ts, exc)
                 continue
 
             timestamps.append(ts_utc)
@@ -308,7 +310,7 @@ class PersistenceBaseline:
                     mean = self._latest_value if self._latest_value > 0 else self._global_mean
 
             std_err = max(1.0, self._global_std * 0.75)
-            lower = max(0.0, mean - z * std_err) if self.target_metric == "occupancy_pct" else max(0.0, mean - z * std_err)
+            lower = max(0.0, mean - z * std_err)
             upper = min(100.0, mean + z * std_err) if self.target_metric == "occupancy_pct" else (mean + z * std_err)
 
             points.append(
@@ -378,7 +380,8 @@ class SeasonalNaiveBaseline:
                 continue
             try:
                 ts_utc = parse_to_utc(raw_ts)
-            except Exception:
+            except (ValueError, TypeError) as exc:
+                logger.debug("Skipping record with invalid timestamp %r: %s", raw_ts, exc)
                 continue
 
             timestamps.append(ts_utc)
@@ -450,7 +453,7 @@ class SeasonalNaiveBaseline:
                     mean = self._latest_value if self._latest_value > 0 else self._global_mean
 
             std_err = self._residual_std
-            lower = max(0.0, mean - z * std_err) if self.target_metric == "occupancy_pct" else max(0.0, mean - z * std_err)
+            lower = max(0.0, mean - z * std_err)
             upper = min(100.0, mean + z * std_err) if self.target_metric == "occupancy_pct" else (mean + z * std_err)
 
             points.append(

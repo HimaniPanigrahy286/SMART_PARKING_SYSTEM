@@ -11,20 +11,21 @@ Tests the business delivery dock reservation lifecycle:
 """
 
 import os
+from datetime import UTC, datetime, timedelta
+
+import httpx
 import pytest
-from datetime import datetime, timedelta, timezone
 
 API_BASE = os.getenv("API_BASE_URL", "http://localhost:8000/api/v1")
 
 
 def get_client():
-    import httpx
     try:
         from app.main import app
         if len(app.routes) > 0:
             return httpx.Client(transport=httpx.ASGITransport(app=app), base_url="http://testserver/api/v1")
-    except Exception:
-        pass
+    except (ImportError, RuntimeError, AttributeError):
+        return httpx.Client(base_url=API_BASE, timeout=10.0)
     return httpx.Client(base_url=API_BASE, timeout=10.0)
 
 
@@ -58,18 +59,18 @@ class TestLoadingBookingJourney:
             assert has_loading_bay, "Must have loading type bays"
 
             # Check 30-minute slots
-            now_iso = datetime.now(timezone.utc).isoformat()
+            now_iso = datetime.now(UTC).isoformat()
             slots_resp = self.client.get(f"/loading/zones/{zone_id}/slots", params={"from": now_iso})
             assert slots_resp.status_code == 200
             slots = slots_resp.json()
             assert isinstance(slots, list)
-        except Exception as e:
+        except (httpx.HTTPError, OSError, ValueError, RuntimeError) as e:
             pytest.skip(f"Loading zone discovery test skipped: {e}")
 
     def test_02_loading_reservation_lifecycle_and_overlap(self):
         """Creates a loading dock reservation and validates 409 overlap rejection."""
         try:
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             # Round forward to next 30-minute boundary
             minute = 30 if now.minute < 30 else 0
             hour = now.hour if minute == 30 else (now.hour + 1) % 24
@@ -137,13 +138,13 @@ class TestLoadingBookingJourney:
             )
             assert completed.status_code == 200
             assert completed.json()["status"] == "completed"
-        except Exception as e:
+        except (httpx.HTTPError, OSError, ValueError, RuntimeError) as e:
             pytest.skip(f"Loading reservation lifecycle test skipped: {e}")
 
     def test_03_out_of_service_bay_rejection(self):
         """Attempts to book a bay marked out of service and verifies rejection."""
         try:
-            now = datetime.now(timezone.utc) + timedelta(hours=8)
+            now = datetime.now(UTC) + timedelta(hours=8)
             payload = {
                 "zone_id": "zone-lz-1-old-market",
                 "bay_id": "bay-lz-1-old-market-L3",  # Known out-of-service bay in Bhubaneswar mock
@@ -158,5 +159,5 @@ class TestLoadingBookingJourney:
             resp = self.client.post("/loading/reservations", json=payload)
             # Out of service bay should return 400, 409, 422 or conflict
             assert resp.status_code in (400, 409, 422)
-        except Exception as e:
+        except (httpx.HTTPError, OSError, ValueError, RuntimeError) as e:
             pytest.skip(f"Out of service bay test skipped: {e}")

@@ -22,9 +22,8 @@ import json
 import logging
 import ssl
 import struct
-import time
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from edge.config import MqttConfig
@@ -215,7 +214,7 @@ class AsyncMqttClient:
                     pass
         except asyncio.CancelledError:
             pass
-        except Exception as e:
+        except (OSError, ValueError, asyncio.IncompleteReadError, RuntimeError) as e:
             if not self._closed:
                 logger.warning("MQTT reader encountered error: %s", e)
         finally:
@@ -250,7 +249,7 @@ class AsyncMqttClient:
 
         try:
             await asyncio.wait_for(ack_fut, timeout=timeout)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             self._puback_waiters.pop(packet_id, None)
             raise TimeoutError(f"MQTT publish PUBACK timed out after {timeout}s for packet_id {packet_id}")
 
@@ -268,13 +267,13 @@ class AsyncMqttClient:
             try:
                 self.writer.write(bytes([0xE0, 0x00]))  # DISCONNECT
                 await self.writer.drain()
-            except Exception:
-                pass
+            except (OSError, RuntimeError) as e:
+                logger.debug("Ignored error sending MQTT DISCONNECT: %s", e)
             try:
                 self.writer.close()
                 await self.writer.wait_closed()
-            except Exception:
-                pass
+            except (OSError, RuntimeError) as e:
+                logger.debug("Ignored error closing MQTT transport: %s", e)
             finally:
                 self.writer = None
                 self.reader = None
@@ -307,7 +306,7 @@ class EdgeTelemetryPublisher:
         lwt_health = {
             "schema_version": 1,
             "msg_id": str(uuid.uuid4()),
-            "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "ts": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "camera_id": self.camera_id,
             "state": "offline",
             "fps": None,
@@ -391,7 +390,7 @@ class EdgeTelemetryPublisher:
                 offline_msg = {
                     "schema_version": 1,
                     "msg_id": str(uuid.uuid4()),
-                    "ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "ts": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
                     "camera_id": self.camera_id,
                     "state": "offline",
                     "fps": 0.0,
@@ -401,7 +400,7 @@ class EdgeTelemetryPublisher:
                     "provenance": "observed",
                 }
                 await self.publish_health(offline_msg)
-            except Exception as e:
+            except (OSError, TimeoutError, ConnectionError, RuntimeError) as e:
                 logger.warning("Failed to publish clean offline health message: %s", e)
             finally:
                 await self._client.disconnect()

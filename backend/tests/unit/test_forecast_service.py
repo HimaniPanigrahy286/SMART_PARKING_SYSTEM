@@ -15,11 +15,10 @@ Verifies:
 from __future__ import annotations
 
 import asyncio
-import unittest
-import uuid
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
 import sys
+import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 # Ensure backend and root directory in sys.path
 root_dir = Path(__file__).resolve().parent.parent.parent.parent
@@ -28,12 +27,16 @@ for p in (str(root_dir), str(backend_dir)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from app.modules.forecast.repository import ForecastRepository, MIN_HISTORY_DAYS
-from app.modules.forecast.router import handle_get_forecast_models, handle_get_zone_forecast
-from app.modules.forecast.service import generate_forecast_for_zone, list_registered_models
-from app.workers.aggregation_job import aggregate_raw_observations, run_aggregation_job, AggregationStore
+from app.modules.forecast.repository import ForecastRepository
+from app.modules.forecast.router import (
+    handle_get_forecast_models,
+    handle_get_zone_forecast,
+)
+from app.modules.forecast.service import generate_forecast_for_zone
+from app.workers.aggregation_job import aggregate_raw_observations
 from app.workers.forecast_job import run_forecast_job_for_zones
-from edge.calibration import CameraCalibrator, validate_roi_polygon, polygon_area
+
+from edge.calibration import CameraCalibrator, polygon_area, validate_roi_polygon
 from edge.health import EdgeHealthMonitor
 from simulator.generate_history import generate_hourly_zone_history
 
@@ -140,7 +143,7 @@ class TestForecastServiceAndWorkers(unittest.TestCase):
 
     def test_aggregation_job_hourly_buckets(self) -> None:
         """Aggregation job aggregates raw observation events into hourly buckets."""
-        now = datetime.now(timezone.utc).replace(minute=15, second=0, microsecond=0)
+        now = datetime.now(UTC).replace(minute=15, second=0, microsecond=0)
         raw_events = [
             {
                 "zone_id": self.zone_id,

@@ -10,14 +10,12 @@ data provenance (observed, simulated, mixed).
 
 from __future__ import annotations
 
-import argparse
-import asyncio
 import logging
+import math
 import sys
 import uuid
-import math
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -76,24 +74,24 @@ def parse_observation_timestamp(
         return None
     try:
         if isinstance(raw_ts, datetime):
-            dt = raw_ts if raw_ts.tzinfo else raw_ts.replace(tzinfo=timezone.utc)
+            dt = raw_ts if raw_ts.tzinfo else raw_ts.replace(tzinfo=UTC)
         elif isinstance(raw_ts, str):
             clean_ts = raw_ts.strip().replace("Z", "+00:00")
             dt = datetime.fromisoformat(clean_ts)
         else:
             return None
-        dt_utc = dt.astimezone(timezone.utc)
+        dt_utc = dt.astimezone(UTC)
         if max_future_seconds is not None:
-            ref_utc = reference_time if reference_time is not None else datetime.now(timezone.utc)
+            ref_utc = reference_time if reference_time is not None else datetime.now(UTC)
             if ref_utc.tzinfo is None:
-                ref_utc = ref_utc.replace(tzinfo=timezone.utc)
+                ref_utc = ref_utc.replace(tzinfo=UTC)
             else:
-                ref_utc = ref_utc.astimezone(timezone.utc)
+                ref_utc = ref_utc.astimezone(UTC)
             if dt_utc > ref_utc + timedelta(seconds=max_future_seconds):
                 logger.warning("Rejected future observation timestamp: %s (> %ss in future)", raw_ts, max_future_seconds)
                 return None
         return dt_utc
-    except Exception as e:
+    except (ValueError, TypeError, OverflowError) as e:
         logger.debug("Failed to parse observation timestamp '%s': %s", raw_ts, e)
         return None
 
@@ -257,8 +255,8 @@ def aggregate_raw_observations(
                     pass
 
         mean_occ = float(np.mean(occ_samples)) if occ_samples else 0.0
-        mean_veh = int(round(float(np.mean(veh_samples)))) if veh_samples else 0
-        mean_ped = int(round(float(np.mean(ped_samples)))) if ped_samples else 0
+        mean_veh = round(float(np.mean(veh_samples))) if veh_samples else 0
+        mean_ped = round(float(np.mean(ped_samples))) if ped_samples else 0
 
         # Provenance resolution
         if len(provenances) == 1:

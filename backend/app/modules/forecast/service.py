@@ -18,11 +18,10 @@ import logging
 import math
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.modules.forecast.baselines import (
-    ForecastPoint,
     HistoricAverageBaseline,
     PersistenceBaseline,
     SeasonalNaiveBaseline,
@@ -119,11 +118,11 @@ def generate_forecast_for_zone(
     """
     repository = repo or get_forecast_repository()
     zid = str(uuid.UUID(str(zone_id)))
-    now_utc = start_time if start_time else datetime.now(timezone.utc)
+    now_utc = start_time if start_time else datetime.now(UTC)
     if now_utc.tzinfo is None:
-        now_utc = now_utc.replace(tzinfo=timezone.utc)
+        now_utc = now_utc.replace(tzinfo=UTC)
     else:
-        now_utc = now_utc.astimezone(timezone.utc)
+        now_utc = now_utc.astimezone(UTC)
 
     # 1. Fetch history
     history = repository.get_zone_history(zid, end_time=now_utc)
@@ -236,11 +235,11 @@ async def point_forecast(
     """
     repository = repo or get_forecast_repository()
     zid = str(uuid.UUID(str(zone_id)))
-    target_dt = at if at else datetime.now(timezone.utc)
+    target_dt = at if at else datetime.now(UTC)
     if target_dt.tzinfo is None:
-        target_dt = target_dt.replace(tzinfo=timezone.utc)
+        target_dt = target_dt.replace(tzinfo=UTC)
     else:
-        target_dt = target_dt.astimezone(timezone.utc)
+        target_dt = target_dt.astimezone(UTC)
 
     target_floored = target_dt.replace(minute=0, second=0, microsecond=0)
 

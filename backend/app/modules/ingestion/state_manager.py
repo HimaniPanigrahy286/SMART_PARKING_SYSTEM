@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from app.modules.ingestion import repository as repo
@@ -54,8 +54,8 @@ def derive_data_state(
         return "unavailable"
 
     # Ensure UTC awareness
-    curr = now if now.tzinfo is not None else now.replace(tzinfo=timezone.utc)
-    obs = observed_at if observed_at.tzinfo is not None else observed_at.replace(tzinfo=timezone.utc)
+    curr = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
+    obs = observed_at if observed_at.tzinfo is not None else observed_at.replace(tzinfo=UTC)
 
     age_s = max(0.0, (curr - obs).total_seconds())
     stale_limit = float(getattr(settings, "stale_after_s", 120.0) if settings else 120.0)
@@ -146,10 +146,9 @@ async def apply_bay_reading(
             if open_state is not None:
                 await repo.close_open_history(db, bay_id, observed_at)
             await repo.open_history(db, bay_id, state, observed_at)
-    elif state == "unknown":
+    elif state == "unknown" and open_state is not None:
         # Unknown state creates a gap in history
-        if open_state is not None:
-            await repo.close_open_history(db, bay_id, observed_at)
+        await repo.close_open_history(db, bay_id, observed_at)
 
     return "applied", event_id
 
@@ -168,7 +167,7 @@ async def apply_occupancy(
       2. Processes each bay reading atomically within the transaction.
       3. Classifies results into applied, stale, or duplicates.
     """
-    current_now = now or datetime.now(timezone.utc)
+    current_now = now or datetime.now(UTC)
     bay_ids = [bid for bid, _, _ in validated.readings]
     sorted_bay_ids = sorted(bay_ids)
 

@@ -16,7 +16,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from edge.counter import CrowdCounts
@@ -26,7 +26,7 @@ logger = logging.getLogger("parksmart.edge.aggregator")
 
 def get_utc_iso_timestamp() -> str:
     """Returns current UTC ISO 8601 timestamp ending in 'Z'."""
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 class TelemetryAggregator:

@@ -10,7 +10,7 @@ import sys
 import unittest
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 # Ensure backend directory is in sys.path
@@ -18,7 +18,8 @@ backend_dir = Path(__file__).resolve().parent.parent.parent
 if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
-from app.modules.ingestion import dedup, repository as repo, service, validator
+from app.modules.ingestion import dedup, service
+from app.modules.ingestion import repository as repo
 from app.modules.ingestion.validator import IngestRejected
 
 
@@ -94,10 +95,9 @@ class MockDatabase:
         source: str,
     ) -> bool:
         stored = self.status.get(bay_id)
-        if stored is not None and stored[1] is not None:
-            # WHERE current_bay_status.observed_at IS NULL OR EXCLUDED.observed_at > current_bay_status.observed_at
-            if observed_at <= stored[1]:
-                return False
+        # WHERE current_bay_status.observed_at IS NULL OR EXCLUDED.observed_at > current_bay_status.observed_at
+        if stored is not None and stored[1] is not None and observed_at <= stored[1]:
+            return False
 
         self.status[bay_id] = (occupancy, observed_at, event_id)
         return True
@@ -146,7 +146,7 @@ class TestIngestionIdempotency(unittest.TestCase):
         self.bay_2 = uuid.uuid4()
         self.mapped_bays = {self.bay_1, self.bay_2}
         self.db = MockDatabase(self.mapped_bays)
-        self.now = datetime(2026, 11, 24, 12, 0, 0, tzinfo=timezone.utc)
+        self.now = datetime(2026, 11, 24, 12, 0, 0, tzinfo=UTC)
 
         # Wire repository functions to MockDatabase
         self._orig_get_camera_bay_ids = repo.get_camera_bay_ids

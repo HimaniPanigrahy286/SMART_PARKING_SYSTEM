@@ -16,11 +16,10 @@ Verifies:
 
 from __future__ import annotations
 
-import math
 import sys
 import unittest
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 # Add project root and backend to sys.path
@@ -32,18 +31,16 @@ for p in (str(root_dir), str(backend_dir)):
 
 from app.modules.forecast.repository import ForecastRepository
 from app.workers.aggregation_job import (
-    AggregationBucket,
     AggregationStore,
     aggregate_raw_observations,
-    parse_observation_timestamp,
     run_aggregation_job,
 )
+
 from simulator.generate_history import (
     DEFAULT_ZONES,
     generate_hourly_zone_history,
     generate_multi_zone_history,
     merge_history_records,
-    seed_all_zones_to_repository,
     seed_zone_history_to_repository,
 )
 
@@ -109,7 +106,7 @@ class TestHistoryGeneration(unittest.TestCase):
 
     def test_merge_history_records_deduplication(self) -> None:
         """merge_history_records deduplicates records sharing (zone_id, bucket_start)."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         rec_a = {"zone_id": self.zone_id, "bucket_start": now.strftime("%Y-%m-%dT%H:00:00Z"), "occupancy_pct": 50.0}
         rec_b = {"zone_id": self.zone_id, "bucket_start": now.strftime("%Y-%m-%dT%H:00:00Z"), "occupancy_pct": 75.0}
         rec_c = {
@@ -147,7 +144,7 @@ class TestAggregationJob(unittest.TestCase):
 
     def test_hourly_aggregation_calculation(self) -> None:
         """Raw telemetry readings are aggregated into correct hourly means."""
-        base_time = datetime(2026, 11, 20, 10, 0, 0, tzinfo=timezone.utc)
+        base_time = datetime(2026, 11, 20, 10, 0, 0, tzinfo=UTC)
         observations = [
             {
                 "zone_id": self.zone_id,
@@ -174,7 +171,7 @@ class TestAggregationJob(unittest.TestCase):
 
     def test_duplicate_telemetry_by_msg_id_not_double_counted(self) -> None:
         """Duplicate telemetry messages with identical msg_id are dropped."""
-        base_time = datetime(2026, 11, 20, 10, 5, 0, tzinfo=timezone.utc)
+        base_time = datetime(2026, 11, 20, 10, 5, 0, tzinfo=UTC)
         duplicate_msg_id = str(uuid.uuid4())
 
         observations = [
@@ -220,7 +217,7 @@ class TestAggregationJob(unittest.TestCase):
 
     def test_duplicate_telemetry_by_camera_timestamp_dropped(self) -> None:
         """When msg_id is absent, duplicate (camera_id, timestamp) readings are dropped."""
-        base_time = datetime(2026, 11, 20, 10, 20, 0, tzinfo=timezone.utc)
+        base_time = datetime(2026, 11, 20, 10, 20, 0, tzinfo=UTC)
         cam_id = "c1a1a1a1-1111-4111-8111-111111111111"
         ts_str = base_time.strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -235,7 +232,7 @@ class TestAggregationJob(unittest.TestCase):
 
     def test_future_timestamp_rejection(self) -> None:
         """Observations with timestamps >30 seconds in the future are safely rejected."""
-        ref_time = datetime(2026, 11, 20, 12, 0, 0, tzinfo=timezone.utc)
+        ref_time = datetime(2026, 11, 20, 12, 0, 0, tzinfo=UTC)
         far_future = (ref_time + timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         obs = [{"zone_id": self.zone_id, "ts": far_future, "occupancy_pct": 80.0}]
@@ -259,7 +256,7 @@ class TestAggregationJob(unittest.TestCase):
 
     def test_bays_list_aggregation_and_unknown_handling(self) -> None:
         """Bays state with unknown bays excludes unknown bays from occupancy percentage."""
-        base_time = datetime(2026, 11, 20, 10, 30, 0, tzinfo=timezone.utc)
+        base_time = datetime(2026, 11, 20, 10, 30, 0, tzinfo=UTC)
         obs = [
             {
                 "zone_id": self.zone_id,
@@ -279,7 +276,7 @@ class TestAggregationJob(unittest.TestCase):
 
     def test_provenance_preservation(self) -> None:
         """Provenance is correctly resolved to simulated, observed, or mixed."""
-        base_time = datetime(2026, 11, 20, 10, 0, 0, tzinfo=timezone.utc)
+        base_time = datetime(2026, 11, 20, 10, 0, 0, tzinfo=UTC)
 
         # 1. Pure simulated
         obs_sim = [
@@ -303,7 +300,7 @@ class TestAggregationJob(unittest.TestCase):
 
     def test_repeat_execution_idempotency_in_store(self) -> None:
         """run_aggregation_job can be executed repeatedly on the same telemetry idempotently."""
-        base_time = datetime(2026, 11, 20, 10, 15, 0, tzinfo=timezone.utc)
+        base_time = datetime(2026, 11, 20, 10, 15, 0, tzinfo=UTC)
         events = [
             {
                 "zone_id": self.zone_id,

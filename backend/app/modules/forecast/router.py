@@ -21,7 +21,7 @@ from app.modules.forecast import service
 logger = logging.getLogger("parksmart.forecast.router")
 
 try:
-    from fastapi import APIRouter, Depends, HTTPException, Query, status  # type: ignore
+    from fastapi import APIRouter, HTTPException, Query, status  # type: ignore
     HAS_FASTAPI = True
 except ImportError:
     HAS_FASTAPI = False
@@ -60,7 +60,7 @@ if HAS_FASTAPI:
         if model_id not in known_models:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Unknown model_id: {model_id}. Available: {sorted(list(known_models))}",
+                detail=f"Unknown model_id: {model_id}. Available: {sorted(known_models)}",
             )
 
         # Resolve horizon_h and horizon_hours aliases
@@ -89,8 +89,8 @@ if HAS_FASTAPI:
             from app.modules.forecast.baselines import parse_to_utc
             try:
                 start_dt = parse_to_utc(from_ts)
-            except Exception:
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid ISO timestamp: {from_ts}")
+            except (ValueError, TypeError) as e:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid ISO timestamp: {from_ts}") from e
 
         return service.generate_forecast_for_zone(
             zone_id=zid,
@@ -134,7 +134,7 @@ def handle_get_zone_forecast(
     known_models = {m["model_id"] for m in service.AVAILABLE_MODELS}
     known_models.update({"seasonal_naive_168h_v1", "seasonal_naive_24h_v1"})
     if model_id not in known_models:
-        raise ValueError(f"Unknown model_id: {model_id}. Available: {sorted(list(known_models))}")
+        raise ValueError(f"Unknown model_id: {model_id}. Available: {sorted(known_models)}")
 
     # Resolve horizon_h and horizon_hours aliases
     if horizon_h is not None and horizon_hours is not None:

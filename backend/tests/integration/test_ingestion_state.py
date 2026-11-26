@@ -14,13 +14,13 @@ from __future__ import annotations
 import asyncio
 import glob
 import json
-import os
 import sys
 import unittest
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 # Ensure backend and root directory in sys.path
 backend_dir = Path(__file__).resolve().parent.parent.parent
@@ -29,9 +29,11 @@ for p in (str(backend_dir), str(root_dir)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from app.modules.ingestion import dedup, repository as repo
+from app.modules.ingestion import dedup
+from app.modules.ingestion import repository as repo
 from app.modules.ingestion.mqtt_consumer import MqttConsumer
-from simulator.profiles import generate_occupancy_message, step_bay_states
+
+from simulator.profiles import generate_occupancy_message
 
 
 class IntegrationMockDatabase:
@@ -97,9 +99,8 @@ class IntegrationMockDatabase:
         source: str,
     ) -> bool:
         stored = self.status.get(bay_id)
-        if stored is not None and stored[1] is not None:
-            if observed_at <= stored[1]:
-                return False
+        if stored is not None and stored[1] is not None and observed_at <= stored[1]:
+            return False
         self.status[bay_id] = (occupancy, observed_at, event_id)
         return True
 
@@ -160,7 +161,7 @@ class TestIngestionPipelineIntegration(unittest.TestCase):
         self.bay_2 = uuid.uuid4()
         self.mapped_bays = {self.bay_1, self.bay_2}
         self.db = IntegrationMockDatabase(self.camera, self.mapped_bays)
-        self.now = datetime(2026, 11, 24, 12, 0, 0, tzinfo=timezone.utc)
+        self.now = datetime(2026, 11, 24, 12, 0, 0, tzinfo=UTC)
 
         # Wire repository calls to IntegrationMockDatabase
         self._orig_get_camera = repo.get_camera

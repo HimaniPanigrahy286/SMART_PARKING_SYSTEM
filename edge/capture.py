@@ -11,10 +11,11 @@ Privacy rule: No camera frames are ever written to disk.
 from __future__ import annotations
 
 import logging
-import os
 import time
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, Iterator
+from types import TracebackType
+from typing import Any, Self
 
 logger = logging.getLogger("parksmart.edge.capture")
 
@@ -184,16 +185,21 @@ class VideoCaptureSource:
             try:
                 self._cap.release()
                 logger.info("Released VideoCapture resource for source: %s", self.source)
-            except Exception as e:
+            except (OSError, RuntimeError, AttributeError) as e:
                 logger.error("Error releasing VideoCapture resource: %s", e)
             finally:
                 self._cap = None
         self._is_opened = False
         self._custom_frame_provider = None
 
-    def __enter__(self) -> VideoCaptureSource:
+    def __enter__(self) -> Self:
         self.open()
         return self
 
-    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         self.release()

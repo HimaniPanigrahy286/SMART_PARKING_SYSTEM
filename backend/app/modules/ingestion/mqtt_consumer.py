@@ -17,12 +17,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import ssl
 import uuid
 from datetime import datetime
 from typing import Any
 
-from app.modules.ingestion import repository as repo, service
+from app.modules.ingestion import repository as repo
+from app.modules.ingestion import service
 from app.modules.ingestion.service import IngestResult
 from app.modules.ingestion.validator import IngestRejected
 
@@ -156,7 +156,7 @@ class MqttConsumer:
         # Parse JSON
         try:
             data = json.loads(raw_bytes.decode("utf-8"))
-        except Exception as e:
+        except (UnicodeDecodeError, json.JSONDecodeError) as e:
             self.stats["rejected_invalid"] += 1
             logger.warning("Malformed JSON payload on topic %s: %s", topic, e)
             return None
@@ -265,7 +265,7 @@ class MqttConsumer:
                             res_pub = self.hub.publish(zone_channel, ev_name, ev_data)
                             if asyncio.iscoroutine(res_pub):
                                 await res_pub
-                    except Exception as pub_err:
+                    except (RuntimeError, ValueError, TypeError, OSError, AttributeError) as pub_err:
                         logger.error("Failed to publish event to hub: %s", pub_err)
 
             return result
@@ -285,7 +285,7 @@ class MqttConsumer:
                 logger.warning("[MQTT CONSUMER] Ingestion rejected on %s: %s", topic, e)
             return None
 
-        except Exception as e:
+        except Exception:
             if hasattr(session, "rollback"):
                 if asyncio.iscoroutinefunction(session.rollback):
                     await session.rollback()
@@ -293,7 +293,7 @@ class MqttConsumer:
                     session.rollback()
 
             self.stats["errors"] += 1
-            logger.error("[MQTT CONSUMER] Error handling message on %s: %s", topic, e, exc_info=True)
+            logger.exception("[MQTT CONSUMER] Error handling message on %s", topic)
             return None
 
     async def _handle(self, topic: str, payload: bytes | str) -> None:
@@ -338,8 +338,8 @@ class MqttConsumer:
                     break
                 try:
                     await self._handle(str(message.topic), message.payload)
-                except Exception as e:
-                    logger.error("Error in message handler: %s", e)
+                except Exception:
+                    logger.exception("Error in message handler")
 
         self.connected = False
 
@@ -352,17 +352,16 @@ class MqttConsumer:
                 attempt = 0
             except (asyncio.CancelledError, KeyboardInterrupt):
                 break
-            except Exception as e:
+            except Exception:
                 self.connected = False
                 wait_sec = BACKOFF_STEPS_S[min(attempt, 4)]
-                logger.warning(
-                    "MQTT consumer disconnected/unavailable (%s). Retrying in %ds (attempt %d)...",
-                    e,
+                logger.exception(
+                    "MQTT consumer disconnected/unavailable. Retrying in %ds (attempt %d)...",
                     wait_sec,
                     attempt + 1,
                 )
                 attempt += 1
                 try:
                     await asyncio.wait_for(self.stop_event.wait(), timeout=wait_sec)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     pass

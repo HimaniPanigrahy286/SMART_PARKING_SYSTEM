@@ -13,16 +13,13 @@ import asyncio
 import json
 import logging
 import time
-from typing import Any, AsyncGenerator
+from collections.abc import AsyncGenerator
+from typing import Any
 
 from app.modules.realtime import service
-from app.modules.realtime.hub import Hub, HubEvent
+from app.modules.realtime.hub import Hub
 from app.modules.realtime.service import (
-    AccountPending,
     CurrentUser,
-    RealtimeError,
-    TokenExpired,
-    TokenInvalid,
     Unauthorized,
     decode_access_token,
 )
@@ -107,7 +104,7 @@ async def stream_generator(
 
                 yield format_sse(ev.event, ev.data, event_id=ev.id)
 
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 # Timeout reached: check if token expired during wait
                 if exp_timestamp is not None and time.time() >= exp_timestamp:
                     yield format_sse("auth_expired", {"reason": "token_expired"})
@@ -140,8 +137,8 @@ def extract_bearer_token(auth_header: str | None) -> str:
 # ============================================================================
 
 try:
-    from fastapi import APIRouter, Depends, Header, Request, status
-    from fastapi.responses import JSONResponse, StreamingResponse
+    from fastapi import APIRouter, Header, Request
+    from fastapi.responses import StreamingResponse
 
     router = APIRouter(prefix="/api/v1/stream", tags=["realtime"])
 

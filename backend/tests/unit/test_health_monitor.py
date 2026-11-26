@@ -16,7 +16,7 @@ import sys
 import unittest
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -25,9 +25,9 @@ backend_dir = Path(__file__).resolve().parent.parent.parent
 if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
-from app.modules.ingestion import repository as repo, state_manager
+from app.modules.ingestion import repository as repo
 from app.modules.ingestion.health_monitor import HealthMonitor
-from app.modules.ingestion.state_manager import apply_health, derive_data_state, touch_camera
+from app.modules.ingestion.state_manager import derive_data_state, touch_camera
 
 
 @dataclass
@@ -54,7 +54,7 @@ class MockMaintenanceEvent:
     zone_id: uuid.UUID | None = None
     kind: str = "camera_down"
     description: str = ""
-    opened_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    opened_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     resolved_at: datetime | None = None
     opened_by: uuid.UUID | None = None
     resolved_by: uuid.UUID | None = None
@@ -81,9 +81,12 @@ class MockHealthDatabase:
     async def list_stale_or_silent_cameras(self, threshold_dt: datetime) -> list[MockCamera]:
         res = []
         for cam in self.cameras.values():
-            if cam.is_active and cam.status in ("online", "degraded"):
-                if cam.last_seen_at is None or cam.last_seen_at < threshold_dt:
-                    res.append(cam)
+            if (
+                cam.is_active
+                and cam.status in ("online", "degraded")
+                and (cam.last_seen_at is None or cam.last_seen_at < threshold_dt)
+            ):
+                res.append(cam)
         return res
 
     async def list_active_cameras(self) -> list[MockCamera]:
@@ -115,9 +118,8 @@ class MockHealthDatabase:
         self, camera_id: uuid.UUID, kind: str | None = None
     ) -> MockMaintenanceEvent | None:
         for ev in self.maintenance_events:
-            if ev.camera_id == camera_id and ev.resolved_at is None:
-                if kind is None or ev.kind == kind:
-                    return ev
+            if ev.camera_id == camera_id and ev.resolved_at is None and (kind is None or ev.kind == kind):
+                return ev
         return None
 
     async def open_maintenance(
@@ -151,11 +153,10 @@ class MockHealthDatabase:
     ) -> int:
         count = 0
         for ev in self.maintenance_events:
-            if ev.camera_id == camera_id and ev.resolved_at is None:
-                if kind is None or ev.kind == kind:
-                    ev.resolved_at = resolved_at
-                    ev.resolved_by = resolved_by
-                    count += 1
+            if ev.camera_id == camera_id and ev.resolved_at is None and (kind is None or ev.kind == kind):
+                ev.resolved_at = resolved_at
+                ev.resolved_by = resolved_by
+                count += 1
         return count
 
     async def get_newest_occupancy_event_ts(self, camera_id: uuid.UUID) -> datetime | None:
@@ -176,7 +177,7 @@ class MockHealthDatabase:
 
 class TestHealthMonitorAndDataState(unittest.TestCase):
     def setUp(self):
-        self.now = datetime(2026, 11, 24, 12, 0, 0, tzinfo=timezone.utc)
+        self.now = datetime(2026, 11, 24, 12, 0, 0, tzinfo=UTC)
         self.settings = MockSettings()
         self.hub = MockHub()
 

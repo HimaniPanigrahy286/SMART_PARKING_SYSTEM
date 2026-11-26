@@ -12,7 +12,6 @@ Calibrates and validates forecasting prediction intervals against empirical resi
 from __future__ import annotations
 
 import logging
-import math
 from dataclasses import dataclass
 from typing import Any
 

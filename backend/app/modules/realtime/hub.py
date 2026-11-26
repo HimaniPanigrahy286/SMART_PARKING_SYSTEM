@@ -66,10 +66,7 @@ def channel_allowed(channels: set[str], channel: str) -> bool:
         return True
 
     # Hub broadcast to all zone subscribers
-    if channel == "zone:*" and any(c.startswith("zone:") or c == "zone:*" for c in channels):
-        return True
-
-    return False
+    return channel == "zone:*" and any(c.startswith("zone:") or c == "zone:*" for c in channels)
 
 
 class Hub:
@@ -221,7 +218,7 @@ class Hub:
                         ev = parsed.get("event", "update")
                         data = parsed.get("data", {})
                         self.publish(ch, ev, data)
-                    except Exception as err:
+                    except (json.JSONDecodeError, TypeError, ValueError, AttributeError) as err:
                         logger.warning("Malformed PG notification payload: %s", err)
 
                 await conn.add_listener(LISTEN_CHANNEL, notification_callback)
@@ -237,9 +234,9 @@ class Hub:
                 await conn.close()
             except asyncio.CancelledError:
                 break
-            except Exception as e:
+            except Exception:
                 wait_sec = BACKOFF_STEPS_S[min(attempt, 4)]
-                logger.warning("Hub LISTEN connection dropped (%s); retrying in %ds...", e, wait_sec)
+                logger.exception("Hub LISTEN connection dropped; retrying in %ds...", wait_sec)
                 attempt += 1
                 await asyncio.sleep(wait_sec)
 
@@ -256,8 +253,8 @@ class Hub:
                     data={"reason": "server_shutdown"},
                 )
                 sub.queue.put_nowait(shutdown_ev)
-            except Exception:
-                pass
+            except (asyncio.QueueFull, RuntimeError) as err:
+                logger.debug("Skipped shutdown resync for subscriber: %s", err)
         self._subs.clear()
 
 

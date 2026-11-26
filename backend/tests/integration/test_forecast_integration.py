@@ -17,8 +17,7 @@ import asyncio
 import math
 import sys
 import unittest
-import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 # Ensure backend and root directory in sys.path
@@ -29,18 +28,15 @@ for p in (str(root_dir), str(backend_dir)):
         sys.path.insert(0, p)
 
 import numpy as np
-
 from app.modules.forecast import (
     MIN_HISTORY_DAYS,
-    MIN_USABLE_DAYS,
     ForecastRepository,
     PointForecast,
-    generate_forecast_for_zone,
-    handle_get_forecast_models,
     handle_get_zone_forecast,
     point_forecast,
 )
 from app.workers.forecast_job import run_forecast_job_for_zones
+
 from simulator.generate_history import generate_hourly_zone_history
 
 
@@ -95,7 +91,7 @@ class TestForecastDownstreamIntegration(unittest.TestCase):
         hist_14d = generate_hourly_zone_history(self.zone_id, weeks=2, seed=11)
         self.repo.set_zone_history(self.zone_id, hist_14d)
 
-        target_time = datetime.now(timezone.utc) + timedelta(hours=3)
+        target_time = datetime.now(UTC) + timedelta(hours=3)
         pf = asyncio.run(
             point_forecast(
                 zone_id=self.zone_id,
@@ -140,7 +136,7 @@ class TestForecastDownstreamIntegration(unittest.TestCase):
             point_forecast(
                 zone_id=self.zone_id,
                 target="occupancy_pct",
-                at=datetime.now(timezone.utc),
+                at=datetime.now(UTC),
                 repo=self.repo,
             )
         )
@@ -155,7 +151,7 @@ class TestForecastDownstreamIntegration(unittest.TestCase):
             point_forecast(
                 zone_id=self.zone_id,
                 target="occupancy_pct",
-                at=datetime.now(timezone.utc),
+                at=datetime.now(UTC),
                 repo=self.repo,
             )
         )
@@ -212,7 +208,7 @@ class TestForecastDownstreamIntegration(unittest.TestCase):
     def test_residual_std_robustness_and_non_finite_handling(self) -> None:
         """Verifies residual standard error is robust under zero variance and extreme inputs."""
         # History with completely constant occupancy (zero variance)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         constant_hist = [
             {
                 "zone_id": self.zone_id,

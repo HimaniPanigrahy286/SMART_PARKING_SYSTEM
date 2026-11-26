@@ -14,7 +14,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
-from edge.detector import Detection, PERSON_CLASS, VEHICLE_CLASSES
+from edge.detector import PERSON_CLASS, Detection
 
 logger = logging.getLogger("parksmart.edge.counter")
 

@@ -11,10 +11,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from app.modules.ingestion import repository as repo, state_manager
+from app.modules.ingestion import repository as repo
+from app.modules.ingestion import state_manager
 
 logger = logging.getLogger("parksmart.ingestion.health_monitor")
 
@@ -91,9 +92,9 @@ class HealthMonitor:
           3. Checks online cameras with stale occupancy telemetry and creates 'stale_data' events.
           4. Returns the list of camera IDs transitioned to offline.
         """
-        curr_now = now or datetime.now(timezone.utc)
+        curr_now = now or datetime.now(UTC)
         if curr_now.tzinfo is None:
-            curr_now = curr_now.replace(tzinfo=timezone.utc)
+            curr_now = curr_now.replace(tzinfo=UTC)
 
         unavail_s = float(
             getattr(self.settings, "unavailable_after_s", 600.0) if self.settings else 600.0
@@ -152,68 +153,71 @@ class HealthMonitor:
             is_active = getattr(locked_cam, "is_active", True)
 
             # Recheck condition under row lock
-            if is_active and status in ("online", "degraded"):
-                if last_seen is None or last_seen < threshold_dt:
-                    # Transition to offline
-                    changed = await state_manager.apply_health(
+            if (
+                is_active
+                and status in ("online", "degraded")
+                and (last_seen is None or last_seen < threshold_dt)
+            ):
+                # Transition to offline
+                await state_manager.apply_health(
+                    session,
+                    locked_cam,
+                    "offline",
+                    now,
+                    detail={"reason": "heartbeat_timeout", "threshold_s": unavail_s},
+                )
+
+                # Check for existing open maintenance event to avoid duplicate alert storms
+                existing_open = await repo.get_open_maintenance(
+                    session, cam_id, kind="camera_down"
+                )
+                if existing_open is None:
+                    await repo.open_maintenance(
                         session,
-                        locked_cam,
-                        "offline",
-                        now,
-                        detail={"reason": "heartbeat_timeout", "threshold_s": unavail_s},
+                        camera_id=cam_id,
+                        zone_id=zone_uid,
+                        kind="camera_down",
+                        description=f"No heartbeat received for {int(unavail_s)}s (threshold: {unavail_s}s)",
+                        opened_at=now,
+                    )
+                    await notify_role(
+                        session,
+                        role="field_operator",
+                        kind="camera_down",
+                        title=f"Camera Offline: {cam_id}",
+                        body=f"Camera {cam_id} has stopped sending heartbeats and was marked offline.",
+                        payload={
+                            "camera_id": str(cam_id),
+                            "zone_id": str(zone_uid) if zone_uid else None,
+                        },
                     )
 
-                    # Check for existing open maintenance event to avoid duplicate alert storms
-                    existing_open = await repo.get_open_maintenance(
-                        session, cam_id, kind="camera_down"
-                    )
-                    if existing_open is None:
-                        await repo.open_maintenance(
-                            session,
-                            camera_id=cam_id,
-                            zone_id=zone_uid,
-                            kind="camera_down",
-                            description=f"No heartbeat received for {int(unavail_s)}s (threshold: {unavail_s}s)",
-                            opened_at=now,
-                        )
-                        await notify_role(
-                            session,
-                            role="field_operator",
-                            kind="camera_down",
-                            title=f"Camera Offline: {cam_id}",
-                            body=f"Camera {cam_id} has stopped sending heartbeats and was marked offline.",
-                            payload={
+                # Commit session if available
+                if hasattr(session, "commit"):
+                    if asyncio.iscoroutinefunction(session.commit):
+                        await session.commit()
+                    else:
+                        session.commit()
+
+                # Publish health change to hub ops:devices channel AFTER commit
+                if self.hub is not None and hasattr(self.hub, "publish"):
+                    try:
+                        res_pub = self.hub.publish(
+                            "ops:devices",
+                            "device_health",
+                            {
                                 "camera_id": str(cam_id),
-                                "zone_id": str(zone_uid) if zone_uid else None,
+                                "status": "offline",
+                                "reason": "heartbeat_timeout",
+                                "observed_at": now.isoformat(),
                             },
                         )
+                        if asyncio.iscoroutine(res_pub):
+                            await res_pub
+                    except (RuntimeError, ValueError, TypeError, OSError, AttributeError) as pub_err:
+                        logger.error("Failed to publish device_health to hub: %s", pub_err)
 
-                    # Commit session if available
-                    if hasattr(session, "commit"):
-                        if asyncio.iscoroutinefunction(session.commit):
-                            await session.commit()
-                        else:
-                            session.commit()
-
-                    # Publish health change to hub ops:devices channel AFTER commit
-                    if self.hub is not None and hasattr(self.hub, "publish"):
-                        try:
-                            res_pub = self.hub.publish(
-                                "ops:devices",
-                                "device_health",
-                                {
-                                    "camera_id": str(cam_id),
-                                    "status": "offline",
-                                    "reason": "heartbeat_timeout",
-                                    "observed_at": now.isoformat(),
-                                },
-                            )
-                            if asyncio.iscoroutine(res_pub):
-                                await res_pub
-                        except Exception as pub_err:
-                            logger.error("Failed to publish device_health to hub: %s", pub_err)
-
-                    offline_cams.append(cam_id)
+                offline_cams.append(cam_id)
 
         # 2. Check for online cameras with stale occupancy telemetry
         # Cameras that are online, but haven't produced occupancy events within unavailable_after_s
@@ -266,10 +270,10 @@ class HealthMonitor:
                 await self.run_once()
             except asyncio.CancelledError:
                 break
-            except Exception as e:
-                logger.error("Error in HealthMonitor watchdog cycle: %s", e, exc_info=True)
+            except Exception:
+                logger.exception("Error in HealthMonitor watchdog cycle")
 
             try:
                 await asyncio.wait_for(self.stop_event.wait(), timeout=self.interval_s)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass

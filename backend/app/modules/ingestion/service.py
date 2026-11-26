@@ -14,10 +14,11 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
-from app.modules.ingestion import dedup, repository as repo, state_manager, validator
+from app.modules.ingestion import dedup, state_manager, validator
+from app.modules.ingestion import repository as repo
 from app.modules.ingestion.validator import ValidatedOccupancy
 
 
@@ -56,7 +57,7 @@ async def handle_occupancy(
       4. Layer 3: Out-of-order check (WHERE observed_at > stored.observed_at).
       5. Remembers msg_id in in-memory cache only after successful execution.
     """
-    curr_now = now or datetime.now(timezone.utc)
+    curr_now = now or datetime.now(UTC)
 
     # 1. Validation (raises IngestRejected on invalid payload)
     validated: ValidatedOccupancy = await validator.validate_occupancy(
@@ -127,7 +128,7 @@ async def handle_crowd(
     settings: Any = None,
 ) -> IngestResult:
     """Coordinates crowd and count observation ingestion with unique constraint idempotency."""
-    curr_now = now or datetime.now(timezone.utc)
+    curr_now = now or datetime.now(UTC)
     validated = await validator.validate_crowd(
         db, camera, topic_zone, msg, settings=settings, now=curr_now
     )
@@ -183,7 +184,7 @@ async def handle_health(
     from_lwt: bool = False,
 ) -> IngestResult:
     """Coordinates device health telemetry and LWT handling."""
-    curr_now = now or datetime.now(timezone.utc)
+    curr_now = now or datetime.now(UTC)
     validated = validator.validate_health(
         camera, topic_zone, msg, settings=settings, now=curr_now
     )

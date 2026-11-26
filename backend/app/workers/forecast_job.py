@@ -14,7 +14,6 @@ import asyncio
 import logging
 import sys
 import uuid
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +25,6 @@ for p in (str(root_dir), str(backend_dir)):
         sys.path.insert(0, p)
 
 from app.modules.forecast.repository import (
-    MIN_HISTORY_DAYS,
     ForecastRepository,
     get_forecast_repository,
 )
@@ -117,12 +115,12 @@ async def run_forecast_job_for_zones(
                             "points_count": len(forecast_data["points"]),
                         },
                     )
-                except Exception as e:
+                except (RuntimeError, ValueError, TypeError, AttributeError) as e:
                     # Hub notification is non-blocking / optional
                     logger.debug("Realtime hub notification skipped for zone %s: %s", zid, e)
 
-        except Exception as e:
-            logger.error("Failed to generate forecast for zone %s: %s", zid, e, exc_info=True)
+        except Exception:
+            logger.exception("Failed to generate forecast for zone %s", zid)
 
     logger.info("Forecast worker job finished. Successfully generated forecasts for %d zones.", len(results))
     return results
