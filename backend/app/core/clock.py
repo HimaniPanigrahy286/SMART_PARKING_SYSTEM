@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
+from datetime import UTC, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 try:
     APP_TZ = ZoneInfo("Asia/Kolkata")
-except Exception:
+except (ZoneInfoNotFoundError, KeyError, OSError):
     APP_TZ = timezone(timedelta(hours=5, minutes=30), name="Asia/Kolkata")
 _now_override: datetime | None = None
 
@@ -24,14 +24,14 @@ def utcnow() -> datetime:
     """Returns the current timezone-aware UTC datetime or the active override."""
     if _now_override is not None:
         return _now_override
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def ensure_utc(dt: datetime) -> datetime:
     """Ensures a datetime is timezone-aware UTC. Rejects naive datetimes."""
     if dt.tzinfo is None:
         raise ValueError("Naive datetime not allowed; must have timezone info")
-    return dt.astimezone(timezone.utc)
+    return dt.astimezone(UTC)
 
 
 def floor_to_interval(dt: datetime, minutes: int) -> datetime:

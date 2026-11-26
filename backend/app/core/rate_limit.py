@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import math
 import time
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 try:
     from starlette.middleware.base import BaseHTTPMiddleware
@@ -21,7 +22,7 @@ except ImportError:
     class JSONResponse:  # type: ignore
         pass
 
-from app.errors import RateLimited, envelope
+from app.errors import envelope
 
 # Stricter route-specific rate limits (requests per minute)
 ROUTE_LIMITS: dict[str, int] = {

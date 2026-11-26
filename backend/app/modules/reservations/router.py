@@ -10,7 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rbac import Role
 from app.deps import CurrentUser, get_current_user, get_db, require_roles
-from app.modules.reservations import repository as repo, service
+from app.modules.reservations import repository as repo
+from app.modules.reservations import service
 from app.schemas.common import Page, UtcDateTime, VehicleCategory
 from app.schemas.reservation import (
     ParkingReservationCreate,

@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, time
 from typing import Any
 from zoneinfo import ZoneInfo
 
+logger = logging.getLogger(__name__)
+
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.core import geo
-from app.core.clock import local_hour_dow, utcnow
+from app.core.clock import utcnow
 from app.errors import Conflict, NotFound, ValidationFailed
 from app.models.infra import ParkingBay, ParkingFacility, Zone
 from app.modules.audit import service as audit_service
@@ -38,7 +41,6 @@ from app.schemas.parking import (
     FeeOut,
     NearbyQuery,
     NearbyZoneOut,
-    ZoneLiveOut,
     ZoneOut,
 )
 
@@ -88,7 +90,8 @@ def within_schedule(
             open_to = time(eh, em)
             if open_from <= start_t and end_t <= open_to:
                 return True
-        except Exception:
+        except (ValueError, TypeError, AttributeError, IndexError) as exc:
+            logger.debug("Skipping invalid operating interval %r: %s", item, exc)
             continue
 
     return False
@@ -296,9 +299,6 @@ async def zone_live_summary(
     newest_obs: datetime | None = None
     has_simulated = False
 
-    state_hierarchy = [DataState.LIVE, DataState.STALE, DataState.UNAVAILABLE, DataState.UNKNOWN]
-    worst_state = DataState.UNKNOWN
-
     for b in in_service_bays:
         if b.observed_at and (newest_obs is None or b.observed_at > newest_obs):
             newest_obs = b.observed_at
@@ -392,10 +392,9 @@ async def nearby_zones(db: AsyncSession, q: NearbyQuery) -> list[NearbyZoneOut]:
     for zr, dist in rows:
         summary = await zone_live_summary(db, zr.zone.id, now_dt)
 
-        if q.only_available:
+        if q.only_available and (summary.available is None or summary.available <= 0):
             # Exclude zones where availability is unknown or zero
-            if summary.available is None or summary.available <= 0:
-                continue
+            continue
 
         results.append(
             NearbyZoneOut(

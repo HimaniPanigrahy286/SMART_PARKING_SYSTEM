@@ -6,8 +6,10 @@ from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.loading import repository as load_repo, service as load_service
-from app.modules.reservations import repository as park_repo, service as park_service
+from app.modules.loading import repository as load_repo
+from app.modules.loading import service as load_service
+from app.modules.reservations import repository as park_repo
+from app.modules.reservations import service as park_service
 
 
 async def run(db: AsyncSession, now: datetime) -> dict[str, int]:

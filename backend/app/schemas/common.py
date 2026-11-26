@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from enum import Enum
-from typing import Annotated, Any, Generic, TypeVar
+from typing import Annotated, Any
 
 from pydantic import (
     AfterValidator,
@@ -18,11 +18,11 @@ from app.core.clock import ensure_utc
 
 def _require_aware_utc(v: Any) -> datetime:
     """Validates that a datetime has timezone info and normalizes it to UTC."""
-    if not isinstance(v, datetime):
-        raise ValueError("Value must be a datetime instance")
-    if v.tzinfo is None:
-        raise ValueError("Timestamp must include timezone information")
-    return ensure_utc(v)
+    if isinstance(v, datetime):
+        if v.tzinfo is None:
+            raise ValueError("Timestamp must include timezone information")
+        return ensure_utc(v)
+    raise ValueError("Value must be a datetime instance")
 
 
 UtcDateTime = Annotated[datetime, AfterValidator(_require_aware_utc)]
@@ -133,10 +133,7 @@ class PageParams(BaseModel):
     offset: int = Field(0, ge=0, description="Offset index for pagination")
 
 
-T = TypeVar("T")
-
-
-class Page(BaseModel, Generic[T]):
+class Page[T](BaseModel):
     """Standard paginated response wrapper."""
 
     model_config = ConfigDict(from_attributes=True)

@@ -7,12 +7,12 @@ import hmac
 import secrets
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import jwt
 from argon2 import PasswordHasher
-from argon2.exceptions import InvalidHashError, VerifyMismatchError
+from argon2.exceptions import Argon2Error, InvalidHashError, VerifyMismatchError
 
 from app.config import get_settings
 from app.core.clock import utcnow
@@ -43,7 +43,7 @@ def verify_password(plain: str, hashed: str) -> bool:
     """Verifies a password against an Argon2id hash. Never raises."""
     try:
         return _ph.verify(hashed, plain)
-    except (VerifyMismatchError, InvalidHashError, Exception):
+    except (VerifyMismatchError, InvalidHashError, Argon2Error, ValueError, TypeError):
         return False
 
 
@@ -51,7 +51,7 @@ def needs_rehash(hashed: str) -> bool:
     """Checks whether the password hash needs updating to newer parameters."""
     try:
         return _ph.check_needs_rehash(hashed)
-    except Exception:
+    except (Argon2Error, ValueError, TypeError):
         return False
 
 
@@ -64,7 +64,7 @@ def create_access_token(user_id: uuid.UUID | str, roles: list[str]) -> str:
 
     payload: dict[str, Any] = {
         "sub": str(user_id),
-        "roles": sorted(list(roles)),
+        "roles": sorted(roles),
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp()),
         "jti": jti,
@@ -83,15 +83,15 @@ def decode_access_token(token: str) -> TokenClaims:
             options={"require": ["exp", "iat", "sub"]},
         )
         sub_uuid = uuid.UUID(str(payload["sub"]))
-        exp_dt = datetime.fromtimestamp(payload["exp"], tz=timezone.utc)
-        iat_dt = datetime.fromtimestamp(payload["iat"], tz=timezone.utc)
+        exp_dt = datetime.fromtimestamp(payload["exp"], tz=UTC)
+        iat_dt = datetime.fromtimestamp(payload["iat"], tz=UTC)
         roles = payload.get("roles", [])
         jti = payload.get("jti", "")
         return TokenClaims(sub=sub_uuid, roles=roles, exp=exp_dt, iat=iat_dt, jti=jti)
     except jwt.ExpiredSignatureError:
         raise TokenExpired("Access token expired")
-    except (jwt.PyJWTError, ValueError, Exception):
-        raise TokenInvalid("Access token invalid")
+    except (jwt.PyJWTError, ValueError, TypeError, KeyError, OverflowError) as e:
+        raise TokenInvalid("Access token invalid") from e
 
 
 def new_refresh_token() -> tuple[str, str]:

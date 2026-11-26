@@ -28,13 +28,12 @@ Verifies M1 Booking & Concurrency Invariants:
 from __future__ import annotations
 
 import asyncio
-import os
 import sys
 import unittest
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import ClassVar
 from unittest.mock import AsyncMock, MagicMock, patch
 
 root_dir = Path(__file__).resolve().parent.parent.parent.parent
@@ -46,7 +45,7 @@ for p in (str(root_dir), str(backend_dir)):
 from app.core.clock import set_now, utcnow
 from app.core.rbac import Role
 from app.deps import CurrentUser
-from app.errors import BookingOverlap, Conflict, Forbidden, NotFound, ValidationFailed
+from app.errors import BookingOverlap, Conflict, Forbidden
 from app.modules.reservations import service as res_service
 from app.schemas.common import ReservationStatus, VehicleCategory
 from app.schemas.reservation import ParkingReservationCreate, StatusUpdate
@@ -131,7 +130,7 @@ class MockZoneRow:
 class MockReservationDatabase:
     """Simulates PostgreSQL 16 exclusion constraint engine with savepoints."""
 
-    ACTIVE_STATUSES = {"pending", "confirmed", "checked_in", "in_progress"}
+    ACTIVE_STATUSES: ClassVar[set[str]] = {"pending", "confirmed", "checked_in", "in_progress"}
 
     def __init__(self):
         self.bays: dict[uuid.UUID, MockBay] = {}
@@ -143,9 +142,8 @@ class MockReservationDatabase:
     def check_exclusion_constraint(self, bay_id: uuid.UUID, interval: MockInterval) -> bool:
         """Returns True if no collision, False if constraint ex_parking_reservation_no_overlap fires."""
         for r in self.reservations.values():
-            if r.bay_id == bay_id and r.status in self.ACTIVE_STATUSES:
-                if r.during.overlaps(interval):
-                    return False
+            if r.bay_id == bay_id and r.status in self.ACTIVE_STATUSES and r.during.overlaps(interval):
+                return False
         return True
 
 
@@ -154,7 +152,7 @@ class TestBookingOverlapAndLifecycle(unittest.TestCase):
 
     def setUp(self):
         self.mock_db = MockReservationDatabase()
-        self.sim_time = datetime(2026, 4, 15, 10, 0, 0, tzinfo=timezone.utc)
+        self.sim_time = datetime(2026, 4, 15, 10, 0, 0, tzinfo=UTC)
         set_now(self.sim_time)
 
         # Setup City / Zone / Facility / Bays
@@ -329,14 +327,15 @@ class TestBookingOverlapAndLifecycle(unittest.TestCase):
             from sqlalchemy.exc import IntegrityError
             raise IntegrityError("insert", {}, Exception("ex_parking_reservation_no_overlap"))
 
-        with patch("app.modules.parking.repository.get_facility", side_effect=mock_get_facility), \
-             patch("app.modules.parking.repository.get_zone_row", side_effect=mock_get_zone_row), \
-             patch("app.modules.parking.repository.eligible_bays", side_effect=mock_eligible_bays), \
-             patch("app.modules.parking.service.within_schedule", return_value=True), \
-             patch("app.modules.reservations.repository.insert_reservation", side_effect=mock_insert_reservation):
-
-            with self.assertRaises(BookingOverlap):
-                asyncio.run(res_service.create_parking_reservation(self.db_session, self.driver_user, req))
+        with (
+            patch("app.modules.parking.repository.get_facility", side_effect=mock_get_facility),
+            patch("app.modules.parking.repository.get_zone_row", side_effect=mock_get_zone_row),
+            patch("app.modules.parking.repository.eligible_bays", side_effect=mock_eligible_bays),
+            patch("app.modules.parking.service.within_schedule", return_value=True),
+            patch("app.modules.reservations.repository.insert_reservation", side_effect=mock_insert_reservation),
+            self.assertRaises(BookingOverlap),
+        ):
+            asyncio.run(res_service.create_parking_reservation(self.db_session, self.driver_user, req))
 
     def test_concurrent_double_booking_produces_one_success_and_one_booking_overlap(self):
         """
@@ -494,11 +493,13 @@ class TestBookingOverlapAndLifecycle(unittest.TestCase):
         )
         self.mock_db.reservations[res.id] = res
 
-        with patch("app.modules.reservations.repository.get_for_update", return_value=res):
-            with self.assertRaises(Conflict):
-                asyncio.run(res_service.change_status(
-                    self.db_session, self.driver_user, res.id, StatusUpdate(to_status=ReservationStatus.COMPLETED)
-                ))
+        with (
+            patch("app.modules.reservations.repository.get_for_update", return_value=res),
+            self.assertRaises(Conflict),
+        ):
+            asyncio.run(res_service.change_status(
+                self.db_session, self.driver_user, res.id, StatusUpdate(to_status=ReservationStatus.COMPLETED)
+            ))
 
     def test_system_only_status_forbidden_from_client(self):
         """Clients cannot manually trigger system-driven statuses (no_show, expired)."""

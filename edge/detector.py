@@ -83,7 +83,7 @@ class Detection:
     @property
     def bottom_center(self) -> tuple[float, float]:
         """Calculates the bottom-center contact point of the bounding box."""
-        xmin, ymin, xmax, ymax = self.box
+        xmin, _ymin, xmax, ymax = self.box
         return (xmin + xmax) / 2.0, ymax
 
 
@@ -104,7 +104,7 @@ def verify_model_classes(names: dict[int, str] | list[str] | Any) -> None:
     elif isinstance(names, dict):
         names_dict = {int(k): str(v) for k, v in names.items()}
     else:
-        raise ValueError(f"Unrecognized model class names container type: {type(names).__name__}")
+        raise TypeError(f"Unrecognized model class names container type: {type(names).__name__}")
 
     # 1. Assert Person class
     actual_person = names_dict.get(PERSON_CLASS)
@@ -214,7 +214,7 @@ class YoloDetector:
                 save_txt=False,  # Privacy lock
                 save_crop=False, # Privacy lock
             )
-        except Exception as e:
+        except (RuntimeError, ValueError, TypeError, AttributeError, IndexError) as e:
             logger.error("Inference failed on frame: %s", e)
             return []
 
@@ -233,7 +233,7 @@ class YoloDetector:
             coords = boxes.xyxy.cpu().numpy() if hasattr(boxes.xyxy, "cpu") else boxes.xyxy
             confs = boxes.conf.cpu().numpy() if hasattr(boxes.conf, "cpu") else boxes.conf
             clss = boxes.cls.cpu().numpy() if hasattr(boxes.cls, "cpu") else boxes.cls
-        except Exception as e:
+        except (RuntimeError, ValueError, TypeError, AttributeError, IndexError) as e:
             logger.error("Failed to parse detection boxes: %s", e)
             return detections
 

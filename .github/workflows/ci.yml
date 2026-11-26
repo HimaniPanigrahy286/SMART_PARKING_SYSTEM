@@ -61,31 +61,12 @@ jobs:
       - name: Verify .env.example and Settings parity
         if: steps.backend-status.outputs.ready == 'true'
         run: |
-          python -c '
-          import re, sys
-          from backend.app.config import Settings
-
-          with open(".env.example", "r") as f:
-              env_keys = set(re.findall(r"^[A-Z0-9_]+(?=\=)", f.read(), re.M))
-
-          settings_keys = set(Settings.model_fields.keys())
-
-          diff_missing_in_settings = env_keys - settings_keys
-          diff_missing_in_env = settings_keys - env_keys
-
-          if diff_missing_in_settings or diff_missing_in_env:
-              if diff_missing_in_settings:
-                  print("Keys in .env.example missing from Settings:", diff_missing_in_settings)
-              if diff_missing_in_env:
-                  print("Keys in Settings missing from .env.example:", diff_missing_in_env)
-              sys.exit(1)
-          print("Parity check passed.")
-          '
+          python backend/app/core/env_parity.py
 
       - name: Run Alembic migrations
         if: steps.backend-status.outputs.ready == 'true'
         run: |
-          alembic upgrade head
+          alembic -c backend/alembic.ini upgrade head
         env:
           DATABASE_URL: postgresql+asyncpg://parksmart:CHANGE_ME@localhost:5432/parksmart
 

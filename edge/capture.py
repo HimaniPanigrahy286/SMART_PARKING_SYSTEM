@@ -11,10 +11,11 @@ Privacy rule: No camera frames are ever written to disk.
 from __future__ import annotations
 
 import logging
-import os
 import time
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, Iterator
+from types import TracebackType
+from typing import Any, Self
 
 logger = logging.getLogger("parksmart.edge.capture")
 
@@ -57,9 +58,15 @@ class VideoCaptureSource:
         """
         Opens the video source.
         Raises FileNotFoundError if source is a file path that does not exist.
+        Raises ValueError if the video source file is empty (0 bytes).
         Raises RuntimeError if the video file or stream cannot be opened.
         """
         if self._custom_frame_provider is not None:
+            self._is_opened = True
+            return
+
+        # Check if source is a synthetic/simulator keyword
+        if isinstance(self.source, str) and self.source.lower() in ("synthetic", "simulator", "mock"):
             self._is_opened = True
             return
 
@@ -70,6 +77,11 @@ class VideoCaptureSource:
                 raise FileNotFoundError(
                     f"Video source file not found: {self.source}. "
                     "Ensure the video file is mounted and readable."
+                )
+            if src_path.stat().st_size == 0:
+                raise ValueError(
+                    f"Video source file is empty (0 bytes): {self.source}. "
+                    "Ensure a valid non-empty recorded video file is supplied."
                 )
 
         if not HAS_OPENCV:
@@ -173,16 +185,21 @@ class VideoCaptureSource:
             try:
                 self._cap.release()
                 logger.info("Released VideoCapture resource for source: %s", self.source)
-            except Exception as e:
+            except (OSError, RuntimeError, AttributeError) as e:
                 logger.error("Error releasing VideoCapture resource: %s", e)
             finally:
                 self._cap = None
         self._is_opened = False
         self._custom_frame_provider = None
 
-    def __enter__(self) -> VideoCaptureSource:
+    def __enter__(self) -> Self:
         self.open()
         return self
 
-    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         self.release()

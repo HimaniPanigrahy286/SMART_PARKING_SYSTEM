@@ -19,12 +19,14 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import (
-    ExcludeConstraint,
     JSONB,
     TSTZRANGE,
+    ExcludeConstraint,
+)
+from sqlalchemy.dialects.postgresql import (
     UUID as PG_UUID,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, UUIDPk
 

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
-from typing import AsyncIterator, Callable
+
+logger = logging.getLogger("parksmart.deps")
 
 try:
     from fastapi import Depends
@@ -21,6 +24,7 @@ except ImportError:
     bearer_scheme = HTTPBearer()
 
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.rbac import Role, parse_role
 from app.core.security import decode_access_token
 from app.db.session import get_session
@@ -69,8 +73,8 @@ async def get_current_user(
     for r in raw_roles:
         try:
             parsed_roles.add(parse_role(r))
-        except Exception:
-            pass
+        except (ValueError, TypeError) as exc:
+            logger.debug("Ignoring unrecognized role %r for user %s: %s", r, user.id, exc)
 
     return CurrentUser(
         id=user.id,

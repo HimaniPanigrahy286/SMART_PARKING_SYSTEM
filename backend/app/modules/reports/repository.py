@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.forecast import DemandForecast, OccupancyAggregate
-from app.models.infra import DeviceHealthEvent, ParkingBay, ParkingFacility, Zone
+from app.models.infra import DeviceHealthEvent, ParkingBay, ParkingFacility
 from app.models.occupancy import VehicleCountObservation
 from app.models.reservation import LoadingReservation, ParkingReservation
 

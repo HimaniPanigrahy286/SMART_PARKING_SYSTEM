@@ -39,7 +39,6 @@ def simulate(
         raise ValueError(f"center_pct {center_pct} out of [0, 100] bounds")
 
     if np is None:
-        import math
         import random
         rng = random.Random(seed)
         mu = center_pct / 100.0

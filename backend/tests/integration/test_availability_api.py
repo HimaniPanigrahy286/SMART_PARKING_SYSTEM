@@ -25,13 +25,11 @@ Verifies M1 Availability Intelligence & Downstream Forecast Integration:
 from __future__ import annotations
 
 import asyncio
-import os
 import sys
 import unittest
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 root_dir = Path(__file__).resolve().parent.parent.parent.parent
@@ -41,8 +39,7 @@ for p in (str(root_dir), str(backend_dir)):
         sys.path.insert(0, p)
 
 from app.core.clock import set_now, utcnow
-from app.errors import NotFound, ValidationFailed
-from app.modules.availability import monte_carlo, service as avail_service
+from app.modules.availability import service as avail_service
 from app.schemas.common import (
     CrowdLevel,
     DataState,
@@ -112,7 +109,7 @@ class TestAvailabilityApiIntegration(unittest.TestCase):
     """Integration verification for arrival-time availability prediction."""
 
     def setUp(self):
-        self.sim_time = datetime(2026, 4, 15, 12, 0, 0, tzinfo=timezone.utc)
+        self.sim_time = datetime(2026, 4, 15, 12, 0, 0, tzinfo=UTC)
         set_now(self.sim_time)
         self.zone_id = uuid.uuid4()
         self.zone = MockZoneRecord(self.zone_id, capacity=20)

@@ -16,10 +16,9 @@ beyond basic Pydantic shape checks:
 
 from __future__ import annotations
 
-import asyncio
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.modules.ingestion import repository as repo
@@ -104,7 +103,7 @@ def parse_utc_timestamp(ts: Any) -> datetime:
                 "invalid_payload",
                 {"field": "ts", "message": "Timestamp must include timezone (naive datetime rejected)"},
             )
-        return ts.astimezone(timezone.utc)
+        return ts.astimezone(UTC)
 
     if isinstance(ts, str):
         cleaned = ts.strip()
@@ -119,8 +118,8 @@ def parse_utc_timestamp(ts: Any) -> datetime:
             )
 
         try:
-            dt = datetime.fromisoformat(cleaned.replace("Z", "+00:00"))
-            return dt.astimezone(timezone.utc)
+            dt = datetime.fromisoformat(cleaned)
+            return dt.astimezone(UTC)
         except (ValueError, TypeError) as e:
             raise IngestRejected(
                 "invalid_payload",
@@ -234,11 +233,11 @@ def check_common(
 
     # 5. Future skew check
     max_skew_s = float(getattr(settings, "max_future_skew_s", 30.0) if settings else 30.0)
-    current_time = now if now is not None else datetime.now(timezone.utc)
+    current_time = now if now is not None else datetime.now(UTC)
     if current_time.tzinfo is None:
-        current_time = current_time.replace(tzinfo=timezone.utc)
+        current_time = current_time.replace(tzinfo=UTC)
     else:
-        current_time = current_time.astimezone(timezone.utc)
+        current_time = current_time.astimezone(UTC)
 
     max_allowed = current_time + timedelta(seconds=max_skew_s)
     if observed_at > max_allowed:
@@ -373,7 +372,7 @@ async def validate_crowd(
       - Drops density_per_m2 to None if camera.config lacks area_m2.
     """
     payload = to_dict(msg)
-    _, msg_id, camera_id, observed_at = validate_envelope(payload)
+    _, _msg_id, camera_id, observed_at = validate_envelope(payload)
 
     check_common(camera, topic_zone, camera_id, observed_at, settings=settings, now=now)
 
@@ -448,7 +447,7 @@ def validate_health(
       - Bounded errors list: at most 20 strings, each <= 200 chars.
     """
     payload = to_dict(msg)
-    _, msg_id, camera_id, observed_at = validate_envelope(payload)
+    _, _msg_id, camera_id, observed_at = validate_envelope(payload)
 
     check_common(camera, topic_zone, camera_id, observed_at, settings=settings, now=now)
 

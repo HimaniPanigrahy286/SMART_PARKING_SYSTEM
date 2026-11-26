@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,8 +12,6 @@ from app.core.clock import utcnow
 from app.core.rbac import Role
 from app.deps import CurrentUser
 from app.errors import Conflict, Forbidden, NotFound, ValidationFailed
-from app.models.ops import FeeConfiguration
-from app.models.user import User
 from app.modules.admin import repository as repo
 from app.modules.audit import service as audit_service
 from app.modules.auth import repository as auth_repo
@@ -23,18 +21,15 @@ from app.modules.parking import service as park_service
 from app.modules.users import repository as user_repo
 from app.modules.users.service import _to_user_out
 from app.schemas.admin import (
-    BayUpsert,
-    FacilityUpsert,
     FeeUpsert,
     ManualOccupancyOverride,
     ModelPromote,
     ModelVersionOut,
     RoleGrant,
     UserApproval,
-    ZoneUpsert,
 )
 from app.schemas.auth import UserOut
-from app.schemas.parking import BayOut, BayStatusOut, FacilityOut, FeeOut, ZoneOut
+from app.schemas.parking import BayStatusOut, FeeOut
 
 
 async def set_user_status(
@@ -52,9 +47,8 @@ async def set_user_status(
     is_sys_admin = Role.SYSTEM_ADMIN in actor.roles
 
     # Municipal admins may only approve/suspend drivers or business operators
-    if not is_sys_admin:
-        if not set(user_roles).issubset({"driver", "business_operator"}):
-            raise Forbidden("Insufficient role for this account: municipal admin cannot modify privileged roles")
+    if not is_sys_admin and not set(user_roles).issubset({"driver", "business_operator"}):
+        raise Forbidden("Insufficient role for this account: municipal admin cannot modify privileged roles")
 
     if body.status == "approved" and not user_roles:
         raise ValidationFailed("User has no role assigned")

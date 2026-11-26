@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any
 
 import httpx
 
@@ -51,14 +50,14 @@ async def estimate_travel_time_s(origin: LatLon, dest: LatLon) -> int | None:
             if resp.status_code == 200:
                 data = resp.json()
                 if data.get("code") == "Ok" and data.get("routes"):
-                    duration = int(round(data["routes"][0]["duration"]))
+                    duration = round(data["routes"][0]["duration"])
                     if len(_travel_cache) >= CACHE_MAX:
                         # Evict oldest entry
                         oldest_key = min(_travel_cache.keys(), key=lambda k: _travel_cache[k][0])
                         del _travel_cache[oldest_key]
                     _travel_cache[key] = (now, duration)
                     return duration
-    except Exception as exc:
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, OSError) as exc:
         logger.warning("OSRM routing service unavailable: %s", str(exc))
 
     return None

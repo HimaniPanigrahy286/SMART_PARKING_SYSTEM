@@ -1,4 +1,5 @@
 {
+  "extends": "expo/tsconfig.base",
   "compilerOptions": {
     "target": "ES2022",
     "lib": [
@@ -18,6 +19,5 @@
   "include": [
     "App.tsx",
     "src"
-  ],
-  "extends": "expo/tsconfig.base"
+  ]
 }

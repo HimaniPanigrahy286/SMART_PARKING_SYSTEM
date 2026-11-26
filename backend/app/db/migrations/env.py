@@ -8,9 +8,9 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+import app.models  # noqa: F401 - Register all models with Base.metadata
 from app.config import get_settings
 from app.db.base import Base
-import app.models  # noqa: F401 - Register all models with Base.metadata
 
 config = context.config
 
@@ -24,9 +24,7 @@ config.set_main_option("sqlalchemy.url", settings.database_url)
 
 def include_object(object_, name, type_, reflected, compare_to):
     """Filters out PostGIS system catalog tables."""
-    if type_ == "table" and name in ("spatial_ref_sys", "topology", "layer"):
-        return False
-    return True
+    return not (type_ == "table" and name in ("spatial_ref_sys", "topology", "layer"))
 
 
 def run_migrations_offline() -> None:

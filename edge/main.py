@@ -14,15 +14,12 @@ import argparse
 import asyncio
 import logging
 import signal
-import sys
-import time
-from pathlib import Path
 from typing import Any
 
 from edge.aggregator import TelemetryAggregator
 from edge.bay_mapper import BayMapper
 from edge.capture import VideoCaptureSource
-from edge.config import EdgeConfig, UNVALIDATED_NOTICE
+from edge.config import UNVALIDATED_NOTICE, EdgeConfig
 from edge.counter import ObjectCounter
 from edge.detector import YoloDetector
 from edge.publisher import EdgeTelemetryPublisher
@@ -165,7 +162,7 @@ async def run_edge_pipeline(
             await asyncio.sleep(0.001)
 
     except Exception as e:
-        logger.error("Edge pipeline encountered unexpected exception: %s", e, exc_info=True)
+        logger.exception("Edge pipeline encountered unexpected exception")
         aggregator.record_error(str(e))
         err_health = aggregator.build_health_payload(state="degraded")
         await publisher.publish_health(err_health)
@@ -180,12 +177,44 @@ async def run_edge_pipeline(
 def main() -> None:
     parser = argparse.ArgumentParser(description="ParkSMART Edge AI Vision Client Runner")
     parser.add_argument("--config", type=str, default=None, help="Path to edge config YAML file")
+    parser.add_argument("--video", type=str, default=None, help="Path to video file or stream URL (overrides config)")
+    parser.add_argument("--weights", "--model-path", dest="weights", type=str, default=None, help="Path to model weights (overrides config)")
+    parser.add_argument("--mock", action="store_true", help="Run with mock YOLO detector adapter for testing")
     parser.add_argument("--dry-run", action="store_true", help="Run without connecting to MQTT broker")
     parser.add_argument("--frames", type=int, default=0, help="Stop after N frames (0 = infinite)")
     args = parser.parse_args()
 
     cfg = EdgeConfig.load(args.config)
-    asyncio.run(run_edge_pipeline(cfg, dry_run=args.dry_run, max_frames=args.frames))
+    if args.video:
+        cfg.video.source = args.video
+    if args.weights:
+        cfg.model.model_path = args.weights
+
+    mock_detector = None
+    if args.mock:
+        try:
+            from scripts.verify_edge_pipeline import MockTestModel
+            mock_detector = MockTestModel()
+        except ImportError:
+            class _ContainerMockModel:
+                def __init__(self) -> None:
+                    self.names = {
+                        0: "person",
+                        1: "bicycle",
+                        2: "car",
+                        3: "motorcycle",
+                        4: "airplane",
+                        5: "bus",
+                        6: "train",
+                        7: "truck",
+                    }
+
+                def predict(self, **kwargs: object) -> list[Any]:
+                    return []
+
+            mock_detector = _ContainerMockModel()
+
+    asyncio.run(run_edge_pipeline(cfg, dry_run=args.dry_run, max_frames=args.frames, mock_detector=mock_detector))
 
 
 if __name__ == "__main__":

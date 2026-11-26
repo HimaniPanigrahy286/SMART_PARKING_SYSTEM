@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
 from app.workers.aggregation_job import get_aggregation_store
@@ -38,7 +38,18 @@ class ForecastRepository:
         zid = str(uuid.UUID(str(zone_id)))
         if zid not in self._zone_history:
             self._zone_history[zid] = []
-        self._zone_history[zid].extend(records)
+        # Prevent duplicate entries by bucket_start when rerun
+        existing_starts = {
+            str(r.get("bucket_start") or r.get("ts"))
+            for r in self._zone_history[zid]
+            if r.get("bucket_start") or r.get("ts")
+        }
+        for r in records:
+            bs = str(r.get("bucket_start") or r.get("ts"))
+            if bs and bs not in existing_starts:
+                existing_starts.add(bs)
+                self._zone_history[zid].append(r)
+        self._zone_history[zid].sort(key=lambda x: str(x.get("bucket_start") or x.get("ts")))
 
     def get_zone_history(
         self,
@@ -80,6 +91,13 @@ class ForecastRepository:
     def get_cached_forecast(self, zone_id: str | uuid.UUID, target: str) -> dict[str, Any] | None:
         zid = str(uuid.UUID(str(zone_id)))
         return self._forecast_cache.get((zid, target))
+
+    def get_known_zone_ids(self) -> list[str]:
+        """Returns sorted list of known zone UUIDs from history and cache."""
+        zones = set(self._zone_history.keys())
+        for zid, _ in self._forecast_cache:
+            zones.add(zid)
+        return sorted(zones)
 
     def clear(self) -> None:
         self._forecast_cache.clear()

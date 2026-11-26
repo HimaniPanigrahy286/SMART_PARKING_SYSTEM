@@ -6,10 +6,10 @@ and non-authoritative fallback documentation.
 
 from __future__ import annotations
 
+import sys
 import unittest
 import uuid
 from pathlib import Path
-import sys
 
 # Ensure backend directory is in sys.path
 backend_dir = Path(__file__).resolve().parent.parent.parent

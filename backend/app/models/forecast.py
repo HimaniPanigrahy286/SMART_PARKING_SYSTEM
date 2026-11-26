@@ -23,7 +23,8 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin, UUIDPk
@@ -149,7 +150,11 @@ class AvailabilityProbability(Base, UUIDPk):
     n_simulations: Mapped[int | None] = mapped_column(Integer, nullable=True)
     model_version_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
-        ForeignKey("forecast_model_version.id", ondelete="SET NULL"),
+        ForeignKey(
+            "forecast_model_version.id",
+            name="fk_availability_probability_model_version",
+            ondelete="SET NULL",
+        ),
         nullable=True,
     )
     data_freshness_s: Mapped[int | None] = mapped_column(Integer, nullable=True)

@@ -146,6 +146,97 @@ def generate_hourly_zone_history(
     return records
 
 
+def merge_history_records(
+    existing: list[dict[str, Any]],
+    incoming: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """
+    Merges existing and incoming historical records without duplicate timestamps.
+    Incoming records overwrite existing records sharing the identical (zone_id, bucket_start).
+    """
+    index: dict[tuple[str, str], dict[str, Any]] = {}
+    for r in existing:
+        zid = str(r.get("zone_id", ""))
+        bs = str(r.get("bucket_start") or r.get("ts", ""))
+        if zid and bs:
+            index[(zid, bs)] = r
+
+    for r in incoming:
+        zid = str(r.get("zone_id", ""))
+        bs = str(r.get("bucket_start") or r.get("ts", ""))
+        if zid and bs:
+            index[(zid, bs)] = r
+
+    merged = list(index.values())
+    merged.sort(key=lambda x: str(x.get("bucket_start") or x.get("ts", "")))
+    return merged
+
+
+def seed_zone_history_to_repository(
+    zone_id: str | uuid.UUID,
+    repo: Any = None,
+    profile_name: str = "commercial_core",
+    total_bays: int = 50,
+    max_vehicles: int = 75,
+    weeks: int = 4,
+    end_time: datetime | None = None,
+    seed: int = 42,
+) -> list[dict[str, Any]]:
+    """
+    Generates synthetic history and seeds it into the forecast repository.
+    Idempotent: avoids duplicate records when rerun for the same zone and timeframe.
+    """
+    records = generate_hourly_zone_history(
+        zone_id=zone_id,
+        profile_name=profile_name,
+        total_bays=total_bays,
+        max_vehicles=max_vehicles,
+        weeks=weeks,
+        end_time=end_time,
+        seed=seed,
+    )
+
+    if repo is not None:
+        if hasattr(repo, "add_zone_history"):
+            repo.add_zone_history(zone_id, records)
+        elif hasattr(repo, "set_zone_history"):
+            repo.set_zone_history(zone_id, records)
+
+    return records
+
+
+def seed_all_zones_to_repository(
+    repo: Any = None,
+    zones: list[dict[str, Any]] | None = None,
+    weeks: int = 4,
+    end_time: datetime | None = None,
+    seed: int = 42,
+) -> dict[str, list[dict[str, Any]]]:
+    """
+    Generates and seeds synthetic history across all configured default zones.
+    Idempotent across repeated executions.
+    """
+    target_zones = zones or DEFAULT_ZONES
+    results: dict[str, list[dict[str, Any]]] = {}
+
+    for i, z in enumerate(target_zones):
+        zid = str(z["zone_id"])
+        zone_seed = seed + i * 1000
+        records = seed_zone_history_to_repository(
+            zone_id=zid,
+            repo=repo,
+            profile_name=z.get("profile", "commercial_core"),
+            total_bays=z.get("total_bays", 50),
+            max_vehicles=z.get("max_vehicles", 75),
+            weeks=weeks,
+            end_time=end_time,
+            seed=zone_seed,
+        )
+        results[zid] = records
+
+    return results
+
+
 def generate_multi_zone_history(
     zones: list[dict[str, Any]] | None = None,
     weeks: int = 4,

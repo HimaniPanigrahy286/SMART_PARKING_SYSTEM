@@ -121,7 +121,7 @@ def configure_document_styles(doc):
         f_left.font.name = "Segoe UI"
         f_left.font.size = Pt(8.5)
         f_left.font.color.rgb = COLOR_MUTED_TEXT
-        
+
         fp_tab = fp.add_run("\t\t")
         add_page_number_fields(fp)
 
@@ -189,7 +189,7 @@ def add_callout(doc, text, title="ARCHITECTURAL DIRECTIVE", hex_bg=HEX_CALLOUT_B
     tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
     set_cell_background(tbl.cell(0, 0), hex_bg)
     set_cell_margins(tbl.cell(0, 0), top=120, bottom=120, left=180, right=180)
-    
+
     tcPr = tbl.cell(0, 0)._tc.get_or_add_tcPr()
     borders = parse_xml(f'''
         <w:tcBorders {nsdecls("w")}>
@@ -200,7 +200,7 @@ def add_callout(doc, text, title="ARCHITECTURAL DIRECTIVE", hex_bg=HEX_CALLOUT_B
         </w:tcBorders>
     ''')
     tcPr.append(borders)
-    
+
     p = tbl.cell(0, 0).paragraphs[0]
     p.paragraph_format.space_after = Pt(2)
     p.paragraph_format.line_spacing = 1.15
@@ -209,12 +209,12 @@ def add_callout(doc, text, title="ARCHITECTURAL DIRECTIVE", hex_bg=HEX_CALLOUT_B
     r_title.font.size = Pt(9)
     r_title.font.bold = True
     r_title.font.color.rgb = COLOR_SECONDARY
-    
+
     r_body = p.add_run(text)
     r_body.font.name = 'Segoe UI'
     r_body.font.size = Pt(9)
     r_body.font.color.rgb = COLOR_DARK_TEXT
-    
+
     sp = doc.add_paragraph()
     sp.paragraph_format.space_before = Pt(0)
     sp.paragraph_format.space_after = Pt(4)
@@ -225,7 +225,7 @@ def add_code_block(doc, code_str):
     cell = tbl.cell(0, 0)
     set_cell_background(cell, HEX_CODE_BG)
     set_cell_margins(cell, top=100, bottom=100, left=140, right=140)
-    
+
     tcPr = cell._tc.get_or_add_tcPr()
     borders = parse_xml(f'''
         <w:tcBorders {nsdecls("w")}>
@@ -236,7 +236,7 @@ def add_code_block(doc, code_str):
         </w:tcBorders>
     ''')
     tcPr.append(borders)
-    
+
     p = cell.paragraphs[0]
     p.paragraph_format.space_before = Pt(0)
     p.paragraph_format.space_after = Pt(0)
@@ -245,7 +245,7 @@ def add_code_block(doc, code_str):
     run.font.name = 'Consolas'
     run.font.size = Pt(8.5)
     run.font.color.rgb = RGBColor(30, 41, 59)
-    
+
     sp = doc.add_paragraph()
     sp.paragraph_format.space_before = Pt(0)
     sp.paragraph_format.space_after = Pt(4)
@@ -255,7 +255,7 @@ def add_styled_table(doc, headers, rows_data, col_widths=None):
     tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
     set_table_borders(tbl)
     make_table_robust(tbl)
-    
+
     for col_idx, h_text in enumerate(headers):
         cell = tbl.cell(0, col_idx)
         set_cell_background(cell, HEX_PRIMARY)
@@ -269,7 +269,7 @@ def add_styled_table(doc, headers, rows_data, col_widths=None):
         run.font.size = Pt(9)
         run.font.bold = True
         run.font.color.rgb = RGBColor(255, 255, 255)
-        
+
     for row_idx, r_data in enumerate(rows_data):
         row_num = row_idx + 1
         bg_col = HEX_LIGHT_BG if (row_idx % 2 == 1) else "FFFFFF"
@@ -285,7 +285,7 @@ def add_styled_table(doc, headers, rows_data, col_widths=None):
             run.font.name = 'Segoe UI'
             run.font.size = Pt(8.5)
             run.font.color.rgb = COLOR_DARK_TEXT
-            
+
     if col_widths:
         for row in tbl.rows:
             for idx, width in enumerate(col_widths):

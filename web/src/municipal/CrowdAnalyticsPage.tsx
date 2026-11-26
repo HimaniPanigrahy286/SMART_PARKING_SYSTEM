@@ -36,7 +36,7 @@ export default function CrowdAnalyticsPage(): JSX.Element {
   const [zones, setZones] = useState<ZoneOut[]>([]);
   const [selectedZoneId, setSelectedZoneId] = useState<string>("");
   const [metric, setMetric] = useState<"vehicles" | "pedestrians" | "occupancy_pct" | "density">("vehicles");
-  
+
   // Default range: last 7 days
   const [fromTime, setFromTime] = useState<string>(() => {
     const d = new Date(Date.now() - 7 * 86400000);

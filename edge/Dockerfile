@@ -12,11 +12,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 # Dependencies
-COPY requirements.txt .
+COPY edge/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Application code
-COPY . .
+COPY edge/ ./edge/
+COPY docs/contracts/roi_mapping.example.json ./docs/contracts/roi_mapping.example.json
 
 # Model weights mount point: must be mounted read-only at runtime
 VOLUME ["/models"]
@@ -26,4 +27,4 @@ VOLUME ["/data"]
 
 ENV PYTHONUNBUFFERED=1
 
-ENTRYPOINT ["python", "main.py"]
+ENTRYPOINT ["python", "-m", "edge.main"]

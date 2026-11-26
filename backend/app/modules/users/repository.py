@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.rbac import Role
-from app.models.user import RoleRow, User, UserRole
+from app.models.user import User, UserRole
 
 ROLE_ID_MAP: dict[Role, int] = {
     Role.DRIVER: 1,

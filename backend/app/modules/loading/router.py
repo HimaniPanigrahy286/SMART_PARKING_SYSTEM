@@ -11,7 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.rbac import Role
 from app.deps import CurrentUser, get_current_user, get_db, require_roles
 from app.modules.businesses import repository as biz_repo
-from app.modules.loading import repository as repo, service
+from app.modules.loading import repository as repo
+from app.modules.loading import service
 from app.modules.parking import service as park_service
 from app.schemas.common import Page, UtcDateTime, VehicleCategory
 from app.schemas.parking import BayOut, ZoneOut

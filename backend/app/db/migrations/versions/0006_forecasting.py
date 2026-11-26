@@ -6,16 +6,29 @@ Create Date: 2026-11-25 00:05:00.000000
 """
 
 import uuid
-from typing import Sequence, Union
+from collections.abc import Sequence
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "0006"
-down_revision: Union[str, None] = "0005"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "0005"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
+
+
+def _deduplicate_forecast_models(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    """Deduplicates seed rows by `(name, version)`, keeping the first entry for each pair."""
+    seen_pairs: set[tuple[str, str]] = set()
+    unique_rows: list[dict[str, object]] = []
+    for row in rows:
+        pair = (str(row["name"]), str(row["version"]))
+        if pair in seen_pairs:
+            continue
+        seen_pairs.add(pair)
+        unique_rows.append(row)
+    return unique_rows
 
 
 def upgrade() -> None:
@@ -111,7 +124,7 @@ def upgrade() -> None:
         sa.Column("reliability", sa.Text(), nullable=False),
         sa.Column("generated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.CheckConstraint("reliability IN ('unavailable', 'low', 'medium', 'high')", name="ck_avail_prob_reliability"),
-        sa.ForeignKeyConstraint(["model_version_id"], ["forecast_model_version.id"], name="fk_availability_probability_model_version_id_forecast_model_version", ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["model_version_id"], ["forecast_model_version.id"], name="fk_availability_probability_model_version", ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["zone_id"], ["zone.id"], name="fk_availability_probability_zone_id_zone", ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id", name="pk_availability_probability"),
     )
@@ -121,9 +134,11 @@ def upgrade() -> None:
         ["zone_id", sa.text("generated_at DESC")],
     )
 
-    # Seed initial baseline seasonal_naive models for all 3 targets
-    op.bulk_insert(
-        model_table,
+    # Idempotently seed the initial baseline seasonal_naive models across all 3 targets.
+    # `uq_forecast_model_name_version` enforces uniqueness on `(name, version)` while
+    # `uq_model_one_active_per_target` allows one active model per target, so each target
+    # uses a distinct `(name, version)` pair with `ON CONFLICT (name, version) DO NOTHING`.
+    seed_rows = _deduplicate_forecast_models(
         [
             {
                 "id": uuid.uuid4(),
@@ -139,7 +154,7 @@ def upgrade() -> None:
             {
                 "id": uuid.uuid4(),
                 "name": "seasonal_naive",
-                "version": "0",
+                "version": "0-vehicle_count",
                 "target": "vehicle_count",
                 "kind": "seasonal_naive",
                 "trained_on": "none",
@@ -150,7 +165,7 @@ def upgrade() -> None:
             {
                 "id": uuid.uuid4(),
                 "name": "seasonal_naive",
-                "version": "0",
+                "version": "0-pedestrian_count",
                 "target": "pedestrian_count",
                 "kind": "seasonal_naive",
                 "trained_on": "none",
@@ -158,8 +173,14 @@ def upgrade() -> None:
                 "params": {},
                 "metrics": {},
             },
-        ],
+        ]
     )
+    if seed_rows:
+        op.execute(
+            postgresql.insert(model_table)
+            .values(seed_rows)
+            .on_conflict_do_nothing(index_elements=["name", "version"])
+        )
 
 
 def downgrade() -> None:

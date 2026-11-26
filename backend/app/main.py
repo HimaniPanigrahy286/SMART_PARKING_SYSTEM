@@ -5,13 +5,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from collections.abc import Callable
 from contextlib import asynccontextmanager
-from typing import Callable
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from starlette.middleware.base import BaseHTTPMiddleware
 from sqlalchemy import text
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from app import __version__
 from app.config import get_settings
@@ -63,7 +63,7 @@ async def lifespan(app: FastAPI):
         from app.modules.realtime.hub import Hub
         hub = Hub()
         app.state.hub = hub
-    except Exception as exc:
+    except (ImportError, RuntimeError, OSError, AttributeError, ValueError) as exc:
         logger.warning("Could not initialize Realtime Hub: %s", exc)
 
     # Initialize MQTT Ingestion Consumer
@@ -75,7 +75,7 @@ async def lifespan(app: FastAPI):
             consumer = MqttConsumer(settings, SessionFactory, hub)
             app.state.mqtt_consumer = consumer
             consumer_task = asyncio.create_task(consumer.run_forever())
-        except Exception as exc:
+        except (ImportError, RuntimeError, OSError, AttributeError, ValueError) as exc:
             logger.warning("Could not start background MqttConsumer: %s", exc)
 
     yield
@@ -86,14 +86,14 @@ async def lifespan(app: FastAPI):
     if consumer_task:
         try:
             await asyncio.wait_for(consumer_task, timeout=5.0)
-        except (asyncio.TimeoutError, asyncio.CancelledError, Exception):
-            pass
+        except (TimeoutError, asyncio.CancelledError, OSError, RuntimeError) as exc:
+            logger.debug("Error waiting for MqttConsumer shutdown: %s", exc)
 
     if hub and hasattr(hub, "close"):
         try:
             await hub.close()
-        except Exception:
-            pass
+        except (OSError, RuntimeError, asyncio.CancelledError) as exc:
+            logger.debug("Error closing Realtime Hub: %s", exc)
 
     await engine.dispose()
 
@@ -168,7 +168,7 @@ def create_app() -> FastAPI:
         if stream_router and getattr(stream_router, "routes", None):
             prefix = "" if getattr(stream_router, "prefix", "") == "/api/v1/stream" else "/api/v1/stream"
             app.include_router(stream_router, prefix=prefix, tags=["stream"])
-    except Exception as exc:
+    except (ImportError, RuntimeError, AttributeError, ValueError, OSError) as exc:
         logger.debug("Stream router not mounted: %s", exc)
 
     try:
@@ -176,28 +176,28 @@ def create_app() -> FastAPI:
         if forecast_router and getattr(forecast_router, "routes", None):
             prefix = "/api/v1" if getattr(forecast_router, "prefix", "") == "/forecast" else "/api/v1/forecast"
             app.include_router(forecast_router, prefix=prefix, tags=["forecast"])
-    except Exception as exc:
+    except (ImportError, RuntimeError, AttributeError, ValueError, OSError) as exc:
         logger.debug("Forecast router not mounted: %s", exc)
 
     try:
         from app.modules.devices.router import router as devices_router
         if devices_router and getattr(devices_router, "routes", None):
             app.include_router(devices_router, prefix="/api/v1/devices", tags=["devices"])
-    except Exception as exc:
+    except (ImportError, RuntimeError, AttributeError, ValueError, OSError) as exc:
         logger.debug("Devices router not mounted: %s", exc)
 
     try:
         from app.modules.ingestion.router import router as ingest_router
         if ingest_router and getattr(ingest_router, "routes", None):
             app.include_router(ingest_router, prefix="/api/v1/ingest", tags=["ingest"])
-    except Exception as exc:
+    except (ImportError, RuntimeError, AttributeError, ValueError, OSError) as exc:
         logger.debug("Ingest router not mounted: %s", exc)
 
     try:
         from app.modules.crowd.router import router as crowd_router
         if crowd_router and getattr(crowd_router, "routes", None):
             app.include_router(crowd_router, prefix="/api/v1/crowd", tags=["crowd"])
-    except Exception as exc:
+    except (ImportError, RuntimeError, AttributeError, ValueError, OSError) as exc:
         logger.debug("Crowd router not mounted: %s", exc)
 
     return app

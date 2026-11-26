@@ -10,7 +10,7 @@ import os
 import tempfile
 import unittest
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from simulator.live_publisher import (
     AsyncMqtt311Client,
@@ -118,7 +118,7 @@ class TestLivePublisher(unittest.TestCase):
 
         config = PublisherConfig(dry_run=True, targets=[target])
         publisher = LivePublisher(config)
-        now = datetime(2026, 11, 24, 8, 30, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 11, 24, 8, 30, 0, tzinfo=UTC)
 
         import asyncio
         loop = asyncio.new_event_loop()
@@ -166,7 +166,7 @@ class TestLivePublisher(unittest.TestCase):
         loop = asyncio.new_event_loop()
         try:
             results = loop.run_until_complete(
-                publisher.publish_target_step(target, client=None, now=datetime.now(timezone.utc))
+                publisher.publish_target_step(target, client=None, now=datetime.now(UTC))
             )
             self.assertEqual(results, {})
         finally:

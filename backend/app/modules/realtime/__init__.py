@@ -9,6 +9,7 @@ from app.modules.realtime.hub import (
     HubEvent,
     Subscription,
     channel_allowed,
+    get_hub,
 )
 from app.modules.realtime.router import (
     HEARTBEAT_S,
@@ -34,31 +35,29 @@ from app.modules.realtime.service import (
 )
 
 __all__ = [
-    # Hub
+    "BUFFER_SIZE",
+    "HEARTBEAT_S",
+    "LISTEN_CHANNEL",
+    "QUEUE_MAX",
+    "AccountPending",
+    "CurrentUser",
     "Hub",
     "HubEvent",
-    "Subscription",
-    "channel_allowed",
-    "BUFFER_SIZE",
-    "LISTEN_CHANNEL",
-    # Service & Errors
-    "CurrentUser",
     "RealtimeError",
-    "Unauthorized",
+    "Subscription",
     "TokenExpired",
     "TokenInvalid",
-    "AccountPending",
-    "decode_access_token",
+    "Unauthorized",
     "authenticate_stream",
+    "channel_allowed",
     "channels_for_user",
+    "decode_access_token",
+    "extract_bearer_token",
+    "format_sse",
+    "get_hub",
     "make_event",
     "notify_event",
     "publish_events",
-    # Router
     "router",
     "stream_generator",
-    "format_sse",
-    "extract_bearer_token",
-    "HEARTBEAT_S",
-    "QUEUE_MAX",
 ]

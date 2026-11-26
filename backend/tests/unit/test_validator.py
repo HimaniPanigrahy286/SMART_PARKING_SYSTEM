@@ -7,12 +7,11 @@ and error formatting.
 from __future__ import annotations
 
 import asyncio
-import os
 import sys
 import unittest
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 # Ensure backend directory is in sys.path
@@ -24,7 +23,6 @@ from app.modules.ingestion import repository as repo
 from app.modules.ingestion.validator import (
     IngestRejected,
     ValidatedOccupancy,
-    check_common,
     parse_utc_timestamp,
     validate_crowd,
     validate_envelope,
@@ -62,7 +60,7 @@ class TestIngestionValidator(unittest.TestCase):
     def setUp(self):
         self.camera = MockCamera()
         self.settings = MockSettings()
-        self.now = datetime(2026, 11, 24, 12, 0, 0, tzinfo=timezone.utc)
+        self.now = datetime(2026, 11, 24, 12, 0, 0, tzinfo=UTC)
         self.bay_id_1 = uuid.uuid4()
         self.bay_id_2 = uuid.uuid4()
         self.mapped_bays = {self.bay_id_1, self.bay_id_2}
@@ -266,7 +264,7 @@ class TestIngestionValidator(unittest.TestCase):
                 None, self.camera, None, payload, settings=self.settings, now=self.now
             )
         )
-        bid, final_state, conf = res.readings[0]
+        _bid, final_state, conf = res.readings[0]
         self.assertEqual(final_state, "occupied")
         self.assertEqual(conf, 0.50)
 

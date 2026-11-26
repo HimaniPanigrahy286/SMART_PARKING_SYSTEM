@@ -13,7 +13,8 @@ from app.core.clock import utcnow
 from app.core.rbac import Role
 from app.deps import get_current_user, get_db, require_roles
 from app.errors import ValidationFailed
-from app.modules.parking import repository as repo, service
+from app.modules.parking import repository as repo
+from app.modules.parking import service
 from app.schemas.common import Page, UtcDateTime, VehicleCategory
 from app.schemas.occupancy import BayHistoryOut, OccupancyHistoryItem
 from app.schemas.parking import (

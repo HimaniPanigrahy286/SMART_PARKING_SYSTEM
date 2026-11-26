@@ -1,9 +1,10 @@
 """ParkSMART - Unit Tests for Cryptography and Token Primitives (File 197)."""
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
+
 try:
     import pytest
 except ImportError:
@@ -77,7 +78,7 @@ def test_access_token_roundtrip_claims():
 def test_access_token_expired_raises_token_expired():
     settings = get_settings()
     user_id = uuid.uuid4()
-    now_ts = int(datetime.now(timezone.utc).timestamp())
+    now_ts = int(datetime.now(UTC).timestamp())
     expired_payload = {
         "sub": str(user_id),
         "roles": ["driver"],
@@ -95,8 +96,8 @@ def test_access_token_alg_none_rejected():
     payload = {
         "sub": str(user_id),
         "roles": ["driver"],
-        "iat": int(datetime.now(timezone.utc).timestamp()),
-        "exp": int((datetime.now(timezone.utc) + timedelta(minutes=15)).timestamp()),
+        "iat": int(datetime.now(UTC).timestamp()),
+        "exp": int((datetime.now(UTC) + timedelta(minutes=15)).timestamp()),
     }
     none_token = jwt.encode(payload, key="", algorithm="none")
     with pytest.raises(TokenInvalid):
@@ -108,8 +109,8 @@ def test_access_token_wrong_secret_invalid():
     payload = {
         "sub": str(user_id),
         "roles": ["driver"],
-        "iat": int(datetime.now(timezone.utc).timestamp()),
-        "exp": int((datetime.now(timezone.utc) + timedelta(minutes=15)).timestamp()),
+        "iat": int(datetime.now(UTC).timestamp()),
+        "exp": int((datetime.now(UTC) + timedelta(minutes=15)).timestamp()),
         "jti": "jti_123",
     }
     wrong_token = jwt.encode(payload, "wrong-secret-key-that-does-not-match", algorithm="HS256")
@@ -123,7 +124,7 @@ def test_access_token_missing_exp_invalid():
     payload = {
         "sub": str(user_id),
         "roles": ["driver"],
-        "iat": int(datetime.now(timezone.utc).timestamp()),
+        "iat": int(datetime.now(UTC).timestamp()),
         "jti": "jti_123",
     }
     no_exp_token = jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)

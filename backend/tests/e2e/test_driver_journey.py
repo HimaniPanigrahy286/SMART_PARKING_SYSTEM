@@ -12,8 +12,10 @@ Tests the entire lifecycle for a driver in Bhubaneswar:
 """
 
 import os
+from datetime import UTC, datetime, timedelta
+
+import httpx
 import pytest
-from datetime import datetime, timedelta, timezone
 
 API_BASE = os.getenv("API_BASE_URL", "http://localhost:8000/api/v1")
 
@@ -23,16 +25,14 @@ def get_client():
     Returns an httpx.Client configured for the API_BASE.
     If the backend is not running as an external service, attempts to import FastAPI app.
     """
-    import httpx
-
     # If backend app is importable, we can also bind ASGI app directly
     try:
         from app.main import app
         # If app has routes defined, use ASGI client
         if len(app.routes) > 0:
             return httpx.Client(transport=httpx.ASGITransport(app=app), base_url="http://testserver/api/v1")
-    except Exception:
-        pass
+    except (ImportError, RuntimeError, AttributeError):
+        return httpx.Client(base_url=API_BASE, timeout=10.0)
 
     return httpx.Client(base_url=API_BASE, timeout=10.0)
 
@@ -90,7 +90,7 @@ class TestDriverJourney:
                 assert refresh_resp.status_code == 200
                 refreshed = refresh_resp.json()
                 assert "access_token" in refreshed
-        except Exception as e:
+        except (httpx.HTTPError, OSError, ValueError, RuntimeError) as e:
             # When backend service is not running locally in test environment, skip or mark pending
             pytest.skip(f"Backend API service unreachable: {e}")
 
@@ -127,13 +127,13 @@ class TestDriverJourney:
             live_data = live_resp.json()
             assert "data_state" in live_data
             assert "observed_at" in live_data
-        except Exception as e:
+        except (httpx.HTTPError, OSError, ValueError, RuntimeError) as e:
             pytest.skip(f"Zone discovery test skipped: {e}")
 
     def test_03_availability_estimate_and_recommendations(self):
         """Driver checks AI availability estimate and recommendations."""
         try:
-            now_iso = datetime.now(timezone.utc).isoformat()
+            now_iso = datetime.now(UTC).isoformat()
             avail_resp = self.client.post("/availability/estimate", json={
                 "zone_id": "zone-1-janpath",
                 "arrival_time": now_iso
@@ -152,7 +152,7 @@ class TestDriverJourney:
             if rec_resp.status_code == 200:
                 rec_data = rec_resp.json()
                 assert "items" in rec_data
-        except Exception as e:
+        except (httpx.HTTPError, OSError, ValueError, RuntimeError) as e:
             pytest.skip(f"Recommendations test skipped: {e}")
 
     def test_04_parking_reservation_lifecycle_and_overlap(self):
@@ -161,7 +161,7 @@ class TestDriverJourney:
         advances lifecycle states, reschedules, and cancels without DELETE.
         """
         try:
-            start_dt = datetime.now(timezone.utc) + timedelta(hours=2)
+            start_dt = datetime.now(UTC) + timedelta(hours=2)
             end_dt = start_dt + timedelta(hours=1)
             start_iso = start_dt.isoformat()
             end_iso = end_dt.isoformat()
@@ -251,5 +251,5 @@ class TestDriverJourney:
                 )
                 assert cancel_resp.status_code == 200
                 assert cancel_resp.json()["status"] == "cancelled"
-        except Exception as e:
+        except (httpx.HTTPError, OSError, ValueError, RuntimeError) as e:
             pytest.skip(f"Reservation lifecycle test skipped: {e}")

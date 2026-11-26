@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rbac import parse_role
 from app.core.security import hash_password, verify_password
-from app.errors import Conflict, InvalidCredentials, NotFound, ValidationFailed
+from app.errors import InvalidCredentials, NotFound, ValidationFailed
 from app.models.user import User
 from app.modules.audit import service as audit_service
 from app.modules.auth import repository as auth_repo

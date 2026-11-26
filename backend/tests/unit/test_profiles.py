@@ -7,23 +7,18 @@ from __future__ import annotations
 
 import unittest
 import uuid
-from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
+from datetime import UTC, datetime
 
 import numpy as np
-
 from simulator.profiles import (
     APP_TZ,
     PROFILES,
     SIMULATED_NOTICE,
-    Peak,
-    Profile,
     generate_crowd_message,
     generate_health_message,
     generate_occupancy_message,
     occupancy_fraction,
     pedestrian_level,
-    split_vehicle_categories,
     step_bay_states,
 )
 
@@ -69,7 +64,7 @@ class TestSimulatorProfiles(unittest.TestCase):
     def test_occupancy_fraction_determinism(self):
         """Test occupancy_fraction is strictly deterministic for a fixed RNG seed or rng=None."""
         profile = PROFILES["commercial_core"]
-        dt = datetime(2026, 11, 25, 14, 30, tzinfo=timezone.utc)
+        dt = datetime(2026, 11, 25, 14, 30, tzinfo=UTC)
 
         val1 = occupancy_fraction(profile, dt, rng=None)
         val2 = occupancy_fraction(profile, dt, rng=None)
@@ -102,7 +97,7 @@ class TestSimulatorProfiles(unittest.TestCase):
         self.assertEqual(pedestrian_level(profile, 0), 0)
 
         peds_no_noise = pedestrian_level(profile, 50, rng=None)
-        self.assertEqual(peds_no_noise, int(round(50 * profile.pedestrian_per_vehicle)))
+        self.assertEqual(peds_no_noise, round(50 * profile.pedestrian_per_vehicle))
 
         rng1 = np.random.default_rng(999)
         rng2 = np.random.default_rng(999)
@@ -141,7 +136,7 @@ class TestSimulatorProfiles(unittest.TestCase):
             uuid.uuid4(): "occupied",
             uuid.uuid4(): "free",
         }
-        custom_ts = datetime(2026, 11, 24, 7, 45, 0, tzinfo=timezone.utc)
+        custom_ts = datetime(2026, 11, 24, 7, 45, 0, tzinfo=UTC)
         msg_id = uuid.uuid4()
 
         payload = generate_occupancy_message(
@@ -187,7 +182,7 @@ class TestSimulatorProfiles(unittest.TestCase):
     def test_generate_crowd_and_health_messages(self):
         """Verify crowd and health message payloads adhere to their schemas."""
         camera_id = uuid.uuid4()
-        dt = datetime(2026, 11, 24, 8, 0, 0, tzinfo=timezone.utc)
+        dt = datetime(2026, 11, 24, 8, 0, 0, tzinfo=UTC)
 
         # Crowd Message
         crowd = generate_crowd_message(

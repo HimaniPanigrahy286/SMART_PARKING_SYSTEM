@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import datetime
 from datetime import timedelta
 
 from argon2 import PasswordHasher
@@ -26,7 +25,6 @@ from app.errors import (
     Forbidden,
     InvalidCredentials,
     TokenInvalid,
-    ValidationFailed,
 )
 from app.models.user import User
 from app.modules.audit import service as audit_service

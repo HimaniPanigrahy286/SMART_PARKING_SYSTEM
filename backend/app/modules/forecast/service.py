@@ -18,13 +18,13 @@ import logging
 import math
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app.modules.forecast.baselines import (
-    ForecastPoint,
     HistoricAverageBaseline,
     PersistenceBaseline,
+    SeasonalNaiveBaseline,
     parse_to_utc,
 )
 from app.modules.forecast.repository import (
@@ -55,6 +55,16 @@ AVAILABLE_MODELS = [
         "target": "occupancy_pct",
         "min_history_days": 7,
         "description": "Projects values from the identical weekday and hour from 7 days prior.",
+        "provenance": "forecast",
+    },
+    {
+        "model_id": "seasonal_naive_v1",
+        "name": "Weekly Seasonal Naive Baseline",
+        "version": "1.0.0",
+        "status": "available",
+        "target": "occupancy_pct",
+        "min_history_days": 7,
+        "description": "Projects values from matching seasonal lag (168h weekly or 24h daily) with empirical residual uncertainty.",
         "provenance": "forecast",
     },
 ]
@@ -95,6 +105,7 @@ def generate_forecast_for_zone(
     target: str = "occupancy_pct",
     horizon_hours: int = 24,
     start_time: datetime | None = None,
+    model_id: str = "historic_average_v1",
     repo: ForecastRepository | None = None,
 ) -> dict[str, Any]:
     """
@@ -107,11 +118,11 @@ def generate_forecast_for_zone(
     """
     repository = repo or get_forecast_repository()
     zid = str(uuid.UUID(str(zone_id)))
-    now_utc = start_time if start_time else datetime.now(timezone.utc)
+    now_utc = start_time if start_time else datetime.now(UTC)
     if now_utc.tzinfo is None:
-        now_utc = now_utc.replace(tzinfo=timezone.utc)
+        now_utc = now_utc.replace(tzinfo=UTC)
     else:
-        now_utc = now_utc.astimezone(timezone.utc)
+        now_utc = now_utc.astimezone(UTC)
 
     # 1. Fetch history
     history = repository.get_zone_history(zid, end_time=now_utc)
@@ -150,7 +161,14 @@ def generate_forecast_for_zone(
         }
 
     # Rule B: Fit baseline model
-    model = HistoricAverageBaseline(target_metric=target)
+    if model_id == "persistence_v1":
+        model = PersistenceBaseline(target_metric=target)
+    elif model_id in ("seasonal_naive_v1", "seasonal_naive_168h_v1"):
+        model = SeasonalNaiveBaseline(target_metric=target, season_hours=168)
+    elif model_id == "seasonal_naive_24h_v1":
+        model = SeasonalNaiveBaseline(target_metric=target, season_hours=24)
+    else:
+        model = HistoricAverageBaseline(target_metric=target)
     model.fit(history)
     raw_points = model.predict(target_timestamps, confidence_level=0.90)
     points_dict = [p.to_dict() for p in raw_points]
@@ -217,11 +235,11 @@ async def point_forecast(
     """
     repository = repo or get_forecast_repository()
     zid = str(uuid.UUID(str(zone_id)))
-    target_dt = at if at else datetime.now(timezone.utc)
+    target_dt = at if at else datetime.now(UTC)
     if target_dt.tzinfo is None:
-        target_dt = target_dt.replace(tzinfo=timezone.utc)
+        target_dt = target_dt.replace(tzinfo=UTC)
     else:
-        target_dt = target_dt.astimezone(timezone.utc)
+        target_dt = target_dt.astimezone(UTC)
 
     target_floored = target_dt.replace(minute=0, second=0, microsecond=0)
 

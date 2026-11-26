@@ -6,12 +6,12 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import Range
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.infra import ParkingBay, ParkingFacility, Zone
-from app.models.reservation import LoadingReservation, ReservationStatusHistory
+from app.models.reservation import LoadingReservation
 
 
 async def insert_reservation(

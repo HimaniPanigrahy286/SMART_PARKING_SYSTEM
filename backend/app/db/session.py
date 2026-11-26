@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import asyncio
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import AsyncIterator
 
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import (
@@ -42,7 +41,7 @@ async def get_session() -> AsyncIterator[AsyncSession]:
             except Exception:
                 await session.rollback()
                 raise
-    except (OperationalError, asyncio.TimeoutError) as exc:
+    except (TimeoutError, OperationalError) as exc:
         raise ServiceUnavailable(
             "Database not reachable",
             details={"error": str(exc)},

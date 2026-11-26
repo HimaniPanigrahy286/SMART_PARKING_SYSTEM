@@ -7,6 +7,7 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Any
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -15,7 +16,8 @@ from app.errors import NotFound, ValidationFailed
 from app.modules.availability import repository as repo
 from app.modules.availability.monte_carlo import simulate
 from app.modules.availability.travel_time import estimate_travel_time_s
-from app.modules.parking import repository as park_repo, service as park_service
+from app.modules.parking import repository as park_repo
+from app.modules.parking import service as park_service
 from app.schemas.common import (
     CrowdLevel,
     DataState,
@@ -79,7 +81,7 @@ def level_for(
 
 def seed_for(zone_id: uuid.UUID, arrival_floor: datetime) -> int:
     """Generates a deterministic seed from zone UUID and arrival interval timestamp."""
-    data = f"{zone_id}:{arrival_floor.isoformat()}".encode("utf-8")
+    data = f"{zone_id}:{arrival_floor.isoformat()}".encode()
     h = hashlib.sha256(data).hexdigest()
     return int(h[:8], 16)
 
@@ -188,7 +190,7 @@ async def estimate(
             pt_forecast = await forecast_service.point_forecast(
                 db, zone_id=req.zone_id, target="occupancy_pct", at=estimated
             )
-        except Exception:
+        except (ImportError, SQLAlchemyError, RuntimeError, ValueError, TypeError, LookupError, OSError):
             pt_forecast = None
 
         if pt_forecast is None:

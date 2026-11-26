@@ -17,8 +17,7 @@ import asyncio
 import math
 import sys
 import unittest
-import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 # Ensure backend and root directory in sys.path
@@ -29,18 +28,16 @@ for p in (str(root_dir), str(backend_dir)):
         sys.path.insert(0, p)
 
 import numpy as np
+from simulator.generate_history import generate_hourly_zone_history
 
 from app.modules.forecast import (
     MIN_HISTORY_DAYS,
-    MIN_USABLE_DAYS,
     ForecastRepository,
     PointForecast,
-    generate_forecast_for_zone,
-    handle_get_forecast_models,
     handle_get_zone_forecast,
     point_forecast,
 )
-from simulator.generate_history import generate_hourly_zone_history
+from app.workers.forecast_job import run_forecast_job_for_zones
 
 
 class TestForecastDownstreamIntegration(unittest.TestCase):
@@ -94,7 +91,7 @@ class TestForecastDownstreamIntegration(unittest.TestCase):
         hist_14d = generate_hourly_zone_history(self.zone_id, weeks=2, seed=11)
         self.repo.set_zone_history(self.zone_id, hist_14d)
 
-        target_time = datetime.now(timezone.utc) + timedelta(hours=3)
+        target_time = datetime.now(UTC) + timedelta(hours=3)
         pf = asyncio.run(
             point_forecast(
                 zone_id=self.zone_id,
@@ -139,7 +136,7 @@ class TestForecastDownstreamIntegration(unittest.TestCase):
             point_forecast(
                 zone_id=self.zone_id,
                 target="occupancy_pct",
-                at=datetime.now(timezone.utc),
+                at=datetime.now(UTC),
                 repo=self.repo,
             )
         )
@@ -154,7 +151,7 @@ class TestForecastDownstreamIntegration(unittest.TestCase):
             point_forecast(
                 zone_id=self.zone_id,
                 target="occupancy_pct",
-                at=datetime.now(timezone.utc),
+                at=datetime.now(UTC),
                 repo=self.repo,
             )
         )
@@ -211,7 +208,7 @@ class TestForecastDownstreamIntegration(unittest.TestCase):
     def test_residual_std_robustness_and_non_finite_handling(self) -> None:
         """Verifies residual standard error is robust under zero variance and extreme inputs."""
         # History with completely constant occupancy (zero variance)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         constant_hist = [
             {
                 "zone_id": self.zone_id,
@@ -236,6 +233,32 @@ class TestForecastDownstreamIntegration(unittest.TestCase):
         self.assertIsNotNone(pf.std)
         self.assertGreaterEqual(pf.std, 0.1, "Standard error must be strictly >= 0.1 to prevent zero-div in Monte Carlo")
         self.assertTrue(math.isfinite(pf.std))
+
+    def test_forecast_worker_cache_and_endpoint_integration(self) -> None:
+        """Forecast worker caches generated forecasts, verifiable via repository and endpoint."""
+        hist_14d = generate_hourly_zone_history(self.zone_id, weeks=2, seed=16)
+        self.repo.set_zone_history(self.zone_id, hist_14d)
+
+        # 1. Run worker job
+        results = asyncio.run(
+            run_forecast_job_for_zones([self.zone_id], repo=self.repo, notify_hub=False)
+        )
+        self.assertIn(self.zone_id, results)
+        job_res = results[self.zone_id]
+        self.assertEqual(job_res["status"], "ok")
+
+        # 2. Check repository cached forecast
+        cached = self.repo.get_cached_forecast(self.zone_id, "occupancy_pct")
+        self.assertIsNotNone(cached)
+        self.assertEqual(cached["zone_id"], self.zone_id)
+        self.assertEqual(cached["status"], "ok")
+        self.assertEqual(len(cached["points"]), 24)
+
+        # 3. Verify endpoint retrieval matches
+        endpoint_res = handle_get_zone_forecast(self.zone_id, target="occupancy_pct", repo=self.repo)
+        self.assertEqual(endpoint_res["zone_id"], self.zone_id)
+        self.assertEqual(endpoint_res["status"], "ok")
+        self.assertEqual(len(endpoint_res["points"]), 24)
 
 
 if __name__ == "__main__":

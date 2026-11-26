@@ -6,7 +6,6 @@ import base64
 import secrets
 import uuid
 from datetime import datetime, timedelta
-from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.exc import IntegrityError
@@ -27,14 +26,13 @@ from app.modules.audit import service as audit_service
 from app.modules.parking import repository as park_repo
 from app.modules.parking.service import effective_schedule, within_schedule
 from app.modules.reservations import repository as repo
-from app.schemas.common import Page, ReservationStatus
+from app.schemas.common import ReservationStatus
 from app.schemas.reservation import (
     ParkingReservationCreate,
     ReservationOut,
     ReservationReschedule,
     SlotOut,
     SlotQuery,
-    StatusHistoryOut,
     StatusUpdate,
 )
 
@@ -284,15 +282,22 @@ async def change_status(
     cancel_cutoff_min = rules.get("cancel_cutoff_min", 30)
 
     # Transition validation logic
-    if cur_st == "confirmed" and to_st == "checked_in":
+    if (
+        cur_st == "confirmed"
+        and to_st == "checked_in"
+        and (now > res.during.lower + timedelta(minutes=grace_min) or now >= res.during.upper)
+    ):
         # Check-in allowed within grace period and before end
-        if now > res.during.lower + timedelta(minutes=grace_min) or now >= res.during.upper:
-            raise Conflict("Check-in window closed")
+        raise Conflict("Check-in window closed")
 
-    if cur_st == "confirmed" and to_st == "cancelled":
+    if (
+        cur_st == "confirmed"
+        and to_st == "cancelled"
+        and not is_operator
+        and now > res.during.lower - timedelta(minutes=cancel_cutoff_min)
+    ):
         # Cancel cutoff check unless actor is operator
-        if not is_operator and now > res.during.lower - timedelta(minutes=cancel_cutoff_min):
-            raise Conflict("Cancellation cutoff passed")
+        raise Conflict("Cancellation cutoff passed")
 
     await repo.update_status(db, res, to_st, cancel_reason=body.reason)
     await repo.insert_history(

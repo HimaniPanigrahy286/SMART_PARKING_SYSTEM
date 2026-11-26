@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -88,9 +88,8 @@ class AvailabilityOut(BaseModel):
                 raise ValueError("reliability must be 'unavailable' when status is unavailable")
             if not self.reason:
                 raise ValueError("non-empty reason required when status is unavailable")
-        elif self.status == PredictionStatus.OK:
-            if self.probability is None:
-                raise ValueError("probability cannot be null when status is ok")
+        elif self.status == PredictionStatus.OK and self.probability is None:
+            raise ValueError("probability cannot be null when status is ok")
         return self
 
 

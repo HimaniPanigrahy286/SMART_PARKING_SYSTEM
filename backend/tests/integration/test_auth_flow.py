@@ -28,12 +28,12 @@ Covers M1 Authentication & Session Management:
 from __future__ import annotations
 
 import asyncio
-import os
 import sys
 import unittest
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 root_dir = Path(__file__).resolve().parent.parent.parent.parent
@@ -44,27 +44,21 @@ for p in (str(root_dir), str(backend_dir)):
 
 from app.core.clock import set_now, utcnow
 from app.core.rate_limit import InMemoryRateLimiter, RateLimitExceeded
-from app.core.rbac import Role, can_self_register, initial_status, parse_role
+from app.core.rbac import Role
 from app.core.security import (
-    create_access_token,
     decode_access_token,
     hash_password,
-    hash_refresh_token,
     new_refresh_token,
-    verify_password,
 )
 from app.errors import (
     AccountPending,
     Conflict,
     Forbidden,
     InvalidCredentials,
-    RateLimited,
     TokenInvalid,
 )
-from app.models.business import Business, BusinessMember
-from app.models.user import RefreshToken, RoleRow, User, UserRole
 from app.modules.auth import service as auth_service
-from app.schemas.auth import LoginRequest, RegisterRequest, TokenPair, UserOut
+from app.schemas.auth import LoginRequest, RegisterRequest, TokenPair
 
 
 class MockUserRole:
@@ -174,7 +168,7 @@ class TestAuthIntegrationFlow(unittest.TestCase):
         self.db_session.commit = AsyncMock()
         self.db_session.rollback = AsyncMock()
         self.db_session.refresh = AsyncMock()
-        set_now(datetime(2026, 4, 15, 10, 0, 0, tzinfo=timezone.utc))
+        set_now(datetime(2026, 4, 15, 10, 0, 0, tzinfo=UTC))
 
     def tearDown(self):
         set_now(None)
@@ -259,9 +253,11 @@ class TestAuthIntegrationFlow(unittest.TestCase):
             role=Role.DRIVER,
         )
 
-        with patch("app.modules.users.repository.get_user_by_email", side_effect=self.mock_db.get_user_by_email):
-            with self.assertRaises(Conflict):
-                asyncio.run(auth_service.register(self.db_session, req))
+        with (
+            patch("app.modules.users.repository.get_user_by_email", side_effect=self.mock_db.get_user_by_email),
+            self.assertRaises(Conflict),
+        ):
+            asyncio.run(auth_service.register(self.db_session, req))
 
     # -------------------------------------------------------------------------
     # 2. LOGIN TESTS
@@ -305,17 +301,21 @@ class TestAuthIntegrationFlow(unittest.TestCase):
 
         req = LoginRequest(email="test@parksmart.demo", password="WrongPassword99")
 
-        with patch("app.modules.users.repository.get_user_by_email", side_effect=self.mock_db.get_user_by_email):
-            with self.assertRaises(InvalidCredentials):
-                asyncio.run(auth_service.login(self.db_session, req))
+        with (
+            patch("app.modules.users.repository.get_user_by_email", side_effect=self.mock_db.get_user_by_email),
+            self.assertRaises(InvalidCredentials),
+        ):
+            asyncio.run(auth_service.login(self.db_session, req))
 
     def test_nonexistent_email_timing_safe(self):
         """Nonexistent email executes dummy hash verify and raises InvalidCredentials."""
         req = LoginRequest(email="nonexistent@parksmart.demo", password="SomePassword123")
 
-        with patch("app.modules.users.repository.get_user_by_email", side_effect=self.mock_db.get_user_by_email):
-            with self.assertRaises(InvalidCredentials):
-                asyncio.run(auth_service.login(self.db_session, req))
+        with (
+            patch("app.modules.users.repository.get_user_by_email", side_effect=self.mock_db.get_user_by_email),
+            self.assertRaises(InvalidCredentials),
+        ):
+            asyncio.run(auth_service.login(self.db_session, req))
 
     def test_pending_user_login_rejected(self):
         """Pending user cannot log in before verification/approval."""
@@ -329,9 +329,11 @@ class TestAuthIntegrationFlow(unittest.TestCase):
 
         req = LoginRequest(email="pending@parksmart.demo", password=pwd)
 
-        with patch("app.modules.users.repository.get_user_by_email", side_effect=self.mock_db.get_user_by_email):
-            with self.assertRaises(AccountPending):
-                asyncio.run(auth_service.login(self.db_session, req))
+        with (
+            patch("app.modules.users.repository.get_user_by_email", side_effect=self.mock_db.get_user_by_email),
+            self.assertRaises(AccountPending),
+        ):
+            asyncio.run(auth_service.login(self.db_session, req))
 
     def test_suspended_user_login_rejected(self):
         """Suspended user is forbidden from logging in."""
@@ -345,9 +347,11 @@ class TestAuthIntegrationFlow(unittest.TestCase):
 
         req = LoginRequest(email="suspended@parksmart.demo", password=pwd)
 
-        with patch("app.modules.users.repository.get_user_by_email", side_effect=self.mock_db.get_user_by_email):
-            with self.assertRaises(Forbidden):
-                asyncio.run(auth_service.login(self.db_session, req))
+        with (
+            patch("app.modules.users.repository.get_user_by_email", side_effect=self.mock_db.get_user_by_email),
+            self.assertRaises(Forbidden),
+        ):
+            asyncio.run(auth_service.login(self.db_session, req))
 
     # -------------------------------------------------------------------------
     # 3. REFRESH TOKEN ROTATION & THEFT DETECTION
@@ -386,7 +390,7 @@ class TestAuthIntegrationFlow(unittest.TestCase):
         row_a.revoked_at = utcnow() - timedelta(minutes=5)
 
         # Setup Token B (currently active sibling in same family)
-        raw_b, hash_b = new_refresh_token()
+        _raw_b, hash_b = new_refresh_token()
         row_b = asyncio.run(self.mock_db.insert_refresh_token(self.db_session, user.id, hash_b, exp))
         self.assertIsNone(row_b.revoked_at)
 

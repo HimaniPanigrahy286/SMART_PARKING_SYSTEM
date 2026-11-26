@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-import asyncio
 import os
 import uuid
-from datetime import datetime, timedelta, timezone
-from typing import Any, AsyncIterator
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession
 
 # Set test environment defaults
 os.environ.setdefault("APP_ENV", "test")
@@ -21,17 +21,13 @@ os.environ.setdefault("JWT_ALGORITHM", "HS256")
 os.environ.setdefault("MQTT_PASSWORD", "testpass")
 os.environ.setdefault("MIN_HISTORY_DAYS", "14")
 
-from app.config import get_settings
 from app.core.clock import set_now, utcnow
 from app.core.rbac import Role
-from app.core.security import create_access_token, hash_device_secret, hash_password
-from app.db.base import Base
-from app.deps import get_db
+from app.core.security import create_access_token, hash_password
 from app.main import create_app
-from app.models.business import Business, BusinessMember
-from app.models.infra import Camera, CameraBayMapping, City, ParkingBay, ParkingFacility, Zone
+from app.models.infra import City, ParkingBay, ParkingFacility, Zone
 from app.models.occupancy import CurrentBayStatus
-from app.models.user import RoleRow, User, UserRole
+from app.models.user import User, UserRole
 
 
 class ClockControl:
@@ -53,7 +49,7 @@ class ClockControl:
 @pytest.fixture
 def now() -> Iterator[ClockControl]:
     """Provides an injectable, controllable mock clock fixture."""
-    start_dt = datetime(2030, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+    start_dt = datetime(2030, 1, 1, 12, 0, 0, tzinfo=UTC)
     ctrl = ClockControl(start_dt)
     yield ctrl
     ctrl.reset()
