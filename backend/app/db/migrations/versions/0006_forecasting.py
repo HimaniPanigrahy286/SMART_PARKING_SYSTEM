@@ -18,6 +18,19 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
+def _deduplicate_forecast_models(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    """Deduplicates seed rows by `(name, version)`, keeping the first entry for each pair."""
+    seen_pairs: set[tuple[str, str]] = set()
+    unique_rows: list[dict[str, object]] = []
+    for row in rows:
+        pair = (str(row["name"]), str(row["version"]))
+        if pair in seen_pairs:
+            continue
+        seen_pairs.add(pair)
+        unique_rows.append(row)
+    return unique_rows
+
+
 def upgrade() -> None:
     op.create_table(
         "occupancy_aggregate",
@@ -121,9 +134,11 @@ def upgrade() -> None:
         ["zone_id", sa.text("generated_at DESC")],
     )
 
-    # Seed initial baseline seasonal_naive models for all 3 targets
-    op.bulk_insert(
-        model_table,
+    # Idempotently seed the initial baseline seasonal_naive models across all 3 targets.
+    # `uq_forecast_model_name_version` enforces uniqueness on `(name, version)` while
+    # `uq_model_one_active_per_target` allows one active model per target, so each target
+    # uses a distinct `(name, version)` pair with `ON CONFLICT (name, version) DO NOTHING`.
+    seed_rows = _deduplicate_forecast_models(
         [
             {
                 "id": uuid.uuid4(),
@@ -139,7 +154,7 @@ def upgrade() -> None:
             {
                 "id": uuid.uuid4(),
                 "name": "seasonal_naive",
-                "version": "0",
+                "version": "0-vehicle_count",
                 "target": "vehicle_count",
                 "kind": "seasonal_naive",
                 "trained_on": "none",
@@ -150,7 +165,7 @@ def upgrade() -> None:
             {
                 "id": uuid.uuid4(),
                 "name": "seasonal_naive",
-                "version": "0",
+                "version": "0-pedestrian_count",
                 "target": "pedestrian_count",
                 "kind": "seasonal_naive",
                 "trained_on": "none",
@@ -158,8 +173,14 @@ def upgrade() -> None:
                 "params": {},
                 "metrics": {},
             },
-        ],
+        ]
     )
+    if seed_rows:
+        op.execute(
+            postgresql.insert(model_table)
+            .values(seed_rows)
+            .on_conflict_do_nothing(index_elements=["name", "version"])
+        )
 
 
 def downgrade() -> None:
