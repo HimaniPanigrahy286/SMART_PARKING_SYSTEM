@@ -111,7 +111,7 @@ def upgrade() -> None:
         sa.Column("reliability", sa.Text(), nullable=False),
         sa.Column("generated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.CheckConstraint("reliability IN ('unavailable', 'low', 'medium', 'high')", name="ck_avail_prob_reliability"),
-        sa.ForeignKeyConstraint(["model_version_id"], ["forecast_model_version.id"], name="fk_availability_probability_model_version_id_forecast_model_version", ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["model_version_id"], ["forecast_model_version.id"], name="fk_availability_probability_model_version", ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["zone_id"], ["zone.id"], name="fk_availability_probability_zone_id_zone", ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id", name="pk_availability_probability"),
     )
