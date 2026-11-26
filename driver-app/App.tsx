@@ -15,7 +15,7 @@ import { NavigationContainer } from "@react-navigation/native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { api, describeApiError, onAuthLost, refreshTokens, USE_MOCK } from "./src/api/client";
+import { api, describeApiError, onAuthLost, refreshTokens, setAccessToken, USE_MOCK } from "./src/api/client";
 import { TokenPair, UserOut } from "./src/api/types";
 import { SessionStore } from "./src/auth/SessionStore";
 import { SimulatedProvider, useSimulatedValue } from "./src/components/DataBadge";
@@ -88,13 +88,9 @@ function LoginScreen({ onSwitchToRegister }: { onSwitchToRegister: () => void })
   };
 
   const handleDemoLogin = () => {
-    // v2 architecture defect 5: demo driver button shown only in dev/mock,
-    // with password retrieved from process.env / EXPO_PUBLIC_DEMO_PASSWORD
     const demoEmail = process.env.EXPO_PUBLIC_DEMO_DRIVER_EMAIL || "driver@parksmart.demo";
-    const demoPass = process.env.EXPO_PUBLIC_DEMO_DRIVER_PASSWORD || "demo123456";
     setEmail(demoEmail);
-    setPassword(demoPass);
-    handleLogin(demoEmail, demoPass);
+    setError(null);
   };
 
   return (
@@ -152,7 +148,7 @@ function LoginScreen({ onSwitchToRegister }: { onSwitchToRegister: () => void })
           )}
         </TouchableOpacity>
 
-        {/* Demo Driver Quick Button (Dev / Mock mode only) */}
+        {/* Demo Driver Prefill Button (Dev / Mock mode only) */}
         {(USE_MOCK || __DEV__) && (
           <TouchableOpacity
             style={styles.demoBtn}
@@ -160,7 +156,7 @@ function LoginScreen({ onSwitchToRegister }: { onSwitchToRegister: () => void })
             disabled={loading}
             activeOpacity={0.8}
           >
-            <Text style={styles.demoBtnText}>⚡ Quick Demo Driver Login</Text>
+            <Text style={styles.demoBtnText}>⚡ Prefill Demo Driver Email</Text>
           </TouchableOpacity>
         )}
 
@@ -192,8 +188,8 @@ function RegisterScreen({ onSwitchToLogin }: { onSwitchToLogin: () => void }) {
       setError("Please enter your full name.");
       return;
     }
-    if (password.length < 10) {
-      setError("Password must be at least 10 characters.");
+    if (password.length < 10 || password.length > 128) {
+      setError("Password must be between 10 and 128 characters.");
       return;
     }
 
@@ -383,7 +379,10 @@ export default function App(): JSX.Element {
               const success = await refreshTokens();
               if (success) {
                 const me = await api<UserOut>("/users/me");
-                if (isMounted) {
+                if (!me.roles.includes("driver")) {
+                  await SessionStore.clear();
+                  setAccessToken(null);
+                } else if (isMounted) {
                   setUser(me);
                   setAuthStatus("authenticated");
                   return;
@@ -421,6 +420,11 @@ export default function App(): JSX.Element {
       auth: false,
     });
     const me = await api<UserOut>("/users/me");
+    if (!me.roles.includes("driver")) {
+      await SessionStore.clear();
+      setAccessToken(null);
+      throw new Error("This app is for drivers only. Non-driver accounts cannot sign in here.");
+    }
     setUser(me);
     setAuthStatus("authenticated");
   };

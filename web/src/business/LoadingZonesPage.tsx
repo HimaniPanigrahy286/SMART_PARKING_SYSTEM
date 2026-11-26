@@ -1,7 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import type { BayOut, DeliveryInfo, LoadingReservationCreate, Page, ReservationOut, VehicleCategory, ZoneOut } from "../api/types";
+import type { Page, ZoneOut } from "../api/types";
 import { BookingCalendar } from "./BookingCalendar";
-import { VEHICLE_CATEGORIES, bizApi, describeApiError, fmtIstRange, istYmd, theme, useReservationEvents } from "./businessApi";
+import type {
+  BusinessBayOut,
+  BusinessLoadingReservationCreate,
+  BusinessReservationOut,
+  BusinessVehicleCategory,
+} from "./businessApi";
+import { USE_MOCK, VEHICLE_CATEGORIES, bizApi, describeApiError, fmtIstRange, istYmd, theme, useReservationEvents } from "./businessApi";
 
 interface Slot {
   bayId: string;
@@ -16,17 +22,16 @@ export function LoadingZonesPage(): JSX.Element {
   const [zones, setZones] = useState<ZoneOut[]>([]);
   const [zoneId, setZoneId] = useState<string>("");
   const [date, setDate] = useState<string>(istYmd(new Date()));
-  const [bays, setBays] = useState<BayOut[]>([]);
-  const [reservations, setReservations] = useState<ReservationOut[]>([]);
+  const [bays, setBays] = useState<BusinessBayOut[]>([]);
+  const [reservations, setReservations] = useState<BusinessReservationOut[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [slot, setSlot] = useState<Slot | null>(null);
   const [mode, setMode] = useState<"auto" | "specific">("specific");
   const [duration, setDuration] = useState(60);
-  const [category, setCategory] = useState<VehicleCategory>("van");
-  const [description, setDescription] = useState("");
-  const [goods, setGoods] = useState("");
+  const [category, setCategory] = useState<BusinessVehicleCategory>("lcv");
+  const [manifestRef, setManifestRef] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -55,7 +60,7 @@ export function LoadingZonesPage(): JSX.Element {
   // 2. Bays + reservations of the selected zone
   const loadReservations = useCallback(async () => {
     if (!zoneId) return;
-    const page = await bizApi<Page<ReservationOut>>("/loading/reservations", { query: { zone_id: zoneId } });
+    const page = await bizApi<Page<BusinessReservationOut>>("/loading/reservations", { query: { zone_id: zoneId } });
     setReservations(page.items);
   }, [zoneId]);
 
@@ -65,7 +70,7 @@ export function LoadingZonesPage(): JSX.Element {
     setLoading(true);
     setLoadError(null);
     setSlot(null);
-    Promise.all([bizApi<BayOut[]>(`/loading/zones/${zoneId}/bays`), loadReservations()])
+    Promise.all([bizApi<BusinessBayOut[]>(`/loading/zones/${zoneId}/bays`), loadReservations()])
       .then(([b]) => alive && setBays(b))
       .catch((e) => alive && setLoadError(describeApiError(e)))
       .finally(() => alive && setLoading(false));
@@ -86,28 +91,27 @@ export function LoadingZonesPage(): JSX.Element {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!slot || !startIso || !endIso) return;
-    const delivery: DeliveryInfo = {
-      description: description.trim() || null,
-      goods_type: goods.trim() || null,
-      expected_arrival: startIso,
-    };
-    const body: LoadingReservationCreate = {
+    if (!USE_MOCK) {
+      setSubmitError("Business account not linked");
+      return;
+    }
+    const body: BusinessLoadingReservationCreate = {
       zone_id: zoneId,
       bay_id: mode === "specific" ? slot.bayId : null,
+      business_id: "biz-demo",
       start: startIso,
       end: endIso,
       vehicle_category: category,
-      delivery_info: delivery,
+      delivery_manifest_ref: manifestRef.trim() || null,
     };
     setSubmitting(true);
     setSubmitError(null);
     setSuccess(null);
     try {
-      const res = await bizApi<ReservationOut>("/loading/reservations", { method: "POST", body });
+      const res = await bizApi<BusinessReservationOut>("/loading/reservations", { method: "POST", body });
       setSuccess(`Booked ${res.reference} · ${fmtIstRange(res.start, res.end)} IST`);
       setSlot(null);
-      setDescription("");
-      setGoods("");
+      setManifestRef("");
       await loadReservations();
     } catch (err) {
       setSubmitError(describeApiError(err)); // 409 BOOKING_OVERLAP → shared wording
@@ -194,7 +198,14 @@ export function LoadingZonesPage(): JSX.Element {
             </label>
             <label style={label}>
               VEHICLE CATEGORY
-              <select style={field} value={category} onChange={(e) => setCategory(e.target.value as VehicleCategory)}>
+              <select
+                style={field}
+                value={category}
+                onChange={(e) => {
+                  const next = VEHICLE_CATEGORIES.find((c) => c === e.target.value);
+                  if (next) setCategory(next);
+                }}
+              >
                 {VEHICLE_CATEGORIES.map((c) => (
                   <option key={c} value={c}>{c.replace(/_/g, " ")}</option>
                 ))}
@@ -202,12 +213,8 @@ export function LoadingZonesPage(): JSX.Element {
             </label>
           </div>
           <label style={label}>
-            DELIVERY DESCRIPTION
-            <input style={field} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Weekly vegetable restock" />
-          </label>
-          <label style={label}>
-            GOODS TYPE
-            <input style={field} value={goods} onChange={(e) => setGoods(e.target.value)} placeholder="e.g. perishables" />
+            DELIVERY MANIFEST REF (OPTIONAL)
+            <input style={field} value={manifestRef} onChange={(e) => setManifestRef(e.target.value)} placeholder="e.g. MAN-2026-001" />
           </label>
 
           {submitError && <div role="alert" style={{ background: theme.dangerBg, color: theme.danger, padding: 10, borderRadius: 8 }}>⚠️ {submitError}</div>}

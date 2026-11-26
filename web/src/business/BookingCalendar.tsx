@@ -1,10 +1,11 @@
 import React, { useMemo } from "react";
-import type { BayOut, ReservationOut, ReservationStatus } from "../api/types";
+import type { ReservationStatus } from "../api/types";
+import type { BusinessBayOut, BusinessReservationOut } from "./businessApi";
 import { fmtIstRange, istInstant, istYmd, theme } from "./businessApi";
 
 export interface BookingCalendarProps {
-  bays: BayOut[];
-  reservations: ReservationOut[];
+  bays: BusinessBayOut[];
+  reservations: BusinessReservationOut[];
   selectedDate: Date;
   onSelectSlot: (bayId: string, startIso: string, endIso: string) => void;
 }
@@ -78,12 +79,23 @@ export function BookingCalendar({ bays, reservations, selectedDate, onSelectSlot
                   const blocking = hit.find((r) => !RELEASED.includes(r.status));
                   const shown = blocking ?? hit[0];
                   const startsHere = shown ? new Date(shown.start).getTime() >= new Date(s.startIso).getTime() : false;
+                  const isPast = new Date(s.startIso).getTime() < Date.now();
 
                   if (blocking) {
                     return (
                       <td key={s.label} style={{ ...cell, background: COLORS[blocking.status], cursor: "default", textAlign: "center" }} title={`${blocking.reference} · ${blocking.status.replace(/_/g, " ")} · ${fmtIstRange(blocking.start, blocking.end)} IST`}>
                         {startsHere ? blocking.reference.slice(-6) : ""}
                       </td>
+                    );
+                  }
+                  if (isPast) {
+                    return (
+                      <td
+                        key={s.label}
+                        style={{ ...cell, background: shown ? COLORS[shown.status] : "rgba(15,23,42,0.45)", cursor: "not-allowed" }}
+                        aria-disabled="true"
+                        title="Past time slot"
+                      />
                     );
                   }
                   return (
