@@ -13,3 +13,6 @@ edge/models/*.pt
 pgdata/
 *.mp4
 *.avi
+
+BUG_REPORT_FOR_CLAUDE
+PARKSMART_IMPLEMENTATION_CHANGE_REPORT.md
