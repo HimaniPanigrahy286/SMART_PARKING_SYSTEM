@@ -6,7 +6,7 @@ import type {
   LiveEvent,
 } from "../api/types";
 import { useLiveStream } from "../realtime/useLiveStream";
-import { DataBadge } from "../components/DataBadge";
+import { DataBadge, dataProvenance } from "../components/DataBadge";
 
 export default function MaintenancePage(): JSX.Element {
   const [events, setEvents] = useState<MaintenanceEventOut[]>([]);
@@ -414,6 +414,7 @@ export default function MaintenancePage(): JSX.Element {
                                     ? "stale"
                                     : "unavailable"
                               }
+                              provenance={dataProvenance()}
                               compact
                             />
                           </div>

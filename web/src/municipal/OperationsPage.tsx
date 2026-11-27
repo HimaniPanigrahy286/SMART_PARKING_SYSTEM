@@ -11,7 +11,7 @@ import type {
   Page,
   LiveEvent,
 } from "../api/types";
-import { DataBadge } from "../components/DataBadge";
+import { DataBadge, dataProvenance } from "../components/DataBadge";
 import { useLiveStream } from "../realtime/useLiveStream";
 import { useAuth } from "../auth/AuthContext";
 
@@ -187,6 +187,37 @@ export default function OperationsPage(): JSX.Element {
     maintenance: cameras.filter((c) => c.status === "maintenance").length,
   };
 
+  // Helper to derive DataState for camera subsets based on status and last_seen_at recency (within 5 min)
+  const getCameraGroupDataState = (cams: CameraOut[]): "live" | "stale" | "unavailable" | "unknown" => {
+    if (cams.length === 0) return "unknown";
+    const withSeen = cams.filter((c) => c.last_seen_at != null);
+    if (withSeen.length === 0) return "unknown";
+    const newestMs = Math.max(...withSeen.map((c) => new Date(c.last_seen_at!).getTime()));
+    const ageSec = (Date.now() - newestMs) / 1000;
+    if (ageSec <= 300) return "live";
+    if (ageSec <= 900) return "stale";
+    return "unavailable";
+  };
+
+  const onlineCameras = cameras.filter((c) => c.status === "online");
+  const degradedCameras = cameras.filter((c) => c.status === "degraded");
+  const offlineCameras = cameras.filter((c) => c.status === "offline");
+  const maintenanceCameras = cameras.filter((c) => c.status === "maintenance");
+
+  const onlineDataState = onlineCameras.length > 0 ? getCameraGroupDataState(onlineCameras) : "unknown";
+  const degradedDataState = degradedCameras.length > 0
+    ? (getCameraGroupDataState(degradedCameras) === "live" ? "stale" : getCameraGroupDataState(degradedCameras))
+    : "unknown";
+  const offlineDataState = offlineCameras.length > 0 ? "unavailable" : "unknown";
+  const maintenanceDataState = maintenanceCameras.length > 0 ? "unknown" : "unknown";
+  const ticketsDataState = maintenance.length > 0
+    ? (() => {
+        const newestMs = Math.max(...maintenance.map((m) => new Date(m.opened_at).getTime()));
+        const ageSec = (Date.now() - newestMs) / 1000;
+        return ageSec <= 86400 ? "live" : "stale";
+      })()
+    : "unknown";
+
   // Sort cameras: offline and degraded cameras listed first!
   const sortedCameras = [...cameras].sort((a, b) => {
     const priority: Record<string, number> = {
@@ -243,26 +274,31 @@ export default function OperationsPage(): JSX.Element {
         <div style={{ padding: "1rem", backgroundColor: "#ffffff", borderRadius: "8px", border: "1px solid #e2e8f0", boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
           <div style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: 600, textTransform: "uppercase" }}>Online Cameras</div>
           <div style={{ fontSize: "1.5rem", fontWeight: 700, color: "#166534", marginTop: "0.25rem" }}>{counts.online}</div>
+          <div style={{ marginTop: "0.4rem" }}><DataBadge dataState={onlineDataState} provenance={dataProvenance()} compact /></div>
         </div>
 
         <div style={{ padding: "1rem", backgroundColor: "#ffffff", borderRadius: "8px", border: "1px solid #e2e8f0", boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
           <div style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: 600, textTransform: "uppercase" }}>Degraded Cameras</div>
           <div style={{ fontSize: "1.5rem", fontWeight: 700, color: "#b45309", marginTop: "0.25rem" }}>{counts.degraded}</div>
+          <div style={{ marginTop: "0.4rem" }}><DataBadge dataState={degradedDataState} provenance={dataProvenance()} compact /></div>
         </div>
 
         <div style={{ padding: "1rem", backgroundColor: "#ffffff", borderRadius: "8px", border: "1px solid #e2e8f0", boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
           <div style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: 600, textTransform: "uppercase" }}>Offline Cameras</div>
           <div style={{ fontSize: "1.5rem", fontWeight: 700, color: "#991b1b", marginTop: "0.25rem" }}>{counts.offline}</div>
+          <div style={{ marginTop: "0.4rem" }}><DataBadge dataState={offlineDataState} provenance={dataProvenance()} compact /></div>
         </div>
 
         <div style={{ padding: "1rem", backgroundColor: "#ffffff", borderRadius: "8px", border: "1px solid #e2e8f0", boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
           <div style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: 600, textTransform: "uppercase" }}>In Maintenance</div>
           <div style={{ fontSize: "1.5rem", fontWeight: 700, color: "#7c3aed", marginTop: "0.25rem" }}>{counts.maintenance}</div>
+          <div style={{ marginTop: "0.4rem" }}><DataBadge dataState={maintenanceDataState} provenance={dataProvenance()} compact /></div>
         </div>
 
         <div style={{ padding: "1rem", backgroundColor: "#ffffff", borderRadius: "8px", border: "1px solid #e2e8f0", boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
           <div style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: 600, textTransform: "uppercase" }}>Open Tickets</div>
           <div style={{ fontSize: "1.5rem", fontWeight: 700, color: "#0f172a", marginTop: "0.25rem" }}>{maintenance.length}</div>
+          <div style={{ marginTop: "0.4rem" }}><DataBadge dataState={ticketsDataState} provenance={dataProvenance()} compact /></div>
         </div>
       </div>
 
@@ -287,7 +323,7 @@ export default function OperationsPage(): JSX.Element {
                 Offline and degraded cameras prioritized
               </span>
             </div>
-            <DataBadge dataState="live" provenance="simulated" />
+            <DataBadge dataState="live" provenance={dataProvenance()} />
           </div>
 
           {loading ? (
@@ -361,7 +397,7 @@ export default function OperationsPage(): JSX.Element {
                                 ? "stale"
                                 : "unavailable"
                             }
-                            provenance="simulated"
+                            provenance={dataProvenance()}
                           />
                         </td>
                       </tr>

@@ -11,7 +11,7 @@ import type {
   LiveEvent,
 } from "../api/types";
 import { useLiveStream } from "../realtime/useLiveStream";
-import { DataBadge } from "../components/DataBadge";
+import { DataBadge, dataProvenance } from "../components/DataBadge";
 
 export default function DevicesPage(): JSX.Element {
   const [searchParams] = useSearchParams();
@@ -424,6 +424,7 @@ export default function DevicesPage(): JSX.Element {
                       <td style={tdStyle}>
                         <DataBadge
                           dataState={cam.status === "online" ? "live" : cam.status === "degraded" ? "stale" : "unavailable"}
+                          provenance={dataProvenance()}
                           compact
                         />
                       </td>
@@ -665,6 +666,7 @@ export default function DevicesPage(): JSX.Element {
                           <td style={tdStyle}>
                             <DataBadge
                               dataState={h.state === "online" ? "live" : h.state === "degraded" ? "stale" : "unavailable"}
+                              provenance={dataProvenance()}
                               compact
                             />
                           </td>

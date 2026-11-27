@@ -1,5 +1,14 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 import type { DataState, Provenance, Reliability, CrowdLevel } from "../api/types";
+import { USE_MOCK } from "../api/client";
+
+/**
+ * Returns the provided provenance if present; otherwise falls back to
+ * "simulated" when USE_MOCK is true and "observed" when false.
+ */
+export function dataProvenance(provenance?: Provenance | null): Provenance {
+  return provenance ?? (USE_MOCK ? "simulated" : "observed");
+}
 
 export interface SimulatedContextValue {
   simulatedCount: number;

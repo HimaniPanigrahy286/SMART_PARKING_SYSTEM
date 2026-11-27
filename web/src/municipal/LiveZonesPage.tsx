@@ -13,7 +13,7 @@ import type {
 } from "../api/types";
 import { useLiveStream } from "../realtime/useLiveStream";
 import { ZoneMap } from "../components/ZoneMap";
-import { DataBadge, CrowdChip } from "../components/DataBadge";
+import { DataBadge, CrowdChip, dataProvenance } from "../components/DataBadge";
 
 export default function LiveZonesPage(): JSX.Element {
   const [searchParams] = useSearchParams();
@@ -428,7 +428,7 @@ export default function LiveZonesPage(): JSX.Element {
                           {z.name}
                         </td>
                         <td style={{ padding: "0.6rem 0.8rem" }}>
-                          <DataBadge dataState={l?.data_state} compact />
+                          <DataBadge dataState={l?.data_state} provenance={dataProvenance(l?.provenance)} compact />
                         </td>
                         <td style={{ padding: "0.6rem 0.8rem" }}>
                           <CrowdChip level={c?.level ?? "unknown"} />
@@ -499,7 +499,7 @@ export default function LiveZonesPage(): JSX.Element {
 
                 <DataBadge
                   dataState={selectedLive?.data_state}
-                  provenance={selectedLive?.provenance ?? "simulated"}
+                  provenance={dataProvenance(selectedLive?.provenance)}
                   observedAt={selectedLive?.observed_at}
                 />
               </div>

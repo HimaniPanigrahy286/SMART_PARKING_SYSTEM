@@ -215,8 +215,8 @@ export default function OverviewPage(): JSX.Element {
     return liveZonesForChart.map((z) => ({
       name: z.name.replace(/^DEMO\s+/, ""),
       fullName: z.name,
-      Occupied: live[z.id]?.occupied_bays ?? 0,
-      Available: live[z.id]?.available_bays ?? 0,
+      Occupied: live[z.id]?.occupied_bays ?? null,
+      Available: live[z.id]?.available_bays ?? null,
     }));
   }, [liveZonesForChart, live]);
 
@@ -464,7 +464,7 @@ export default function OverviewPage(): JSX.Element {
                 <Tooltip
                   content={({ active: tooltipActive, payload }) => {
                     if (tooltipActive && payload && payload.length) {
-                      const data = payload[0]?.payload as { fullName: string; Occupied: number; Available: number };
+                      const data = payload[0]?.payload as { fullName: string; Occupied: number | null; Available: number | null };
                       return (
                         <div
                           style={{
@@ -478,8 +478,8 @@ export default function OverviewPage(): JSX.Element {
                           <div style={{ fontWeight: 700, marginBottom: "4px" }}>
                             {data.fullName}
                           </div>
-                          <div>Occupied: {data.Occupied} bays</div>
-                          <div>Available: {data.Available} bays</div>
+                          <div>Occupied: {data.Occupied !== null ? `${data.Occupied} bays` : "No live data"}</div>
+                          <div>Available: {data.Available !== null ? `${data.Available} bays` : "No live data"}</div>
                         </div>
                       );
                     }
@@ -620,7 +620,7 @@ export default function OverviewPage(): JSX.Element {
                       )}
                     </td>
                     <td style={{ ...tdStyle, textAlign: "right", color: "#64748b" }}>
-                      {liveData?.unknown_bays ?? zone.capacity}
+                      {liveData?.unknown_bays != null ? liveData.unknown_bays : "-"}
                     </td>
                     <td style={tdStyle}>
                       <CrowdChip level={crowdData?.level ?? "unknown"} />
