@@ -16,3 +16,8 @@ pgdata/
 
 BUG_REPORT_FOR_CLAUDE
 PARKSMART_IMPLEMENTATION_CHANGE_REPORT.md
+
+*.egg-info/
+.env.*.local
+*.local
+
