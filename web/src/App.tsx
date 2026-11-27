@@ -219,8 +219,7 @@ function LoginPage(): JSX.Element {
   const [pending, setPending] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const demoPassword = typeof import.meta.env !== "undefined" ? import.meta.env.VITE_DEMO_PASSWORD : "";
-  const canShowDemo = (import.meta.env.DEV || USE_MOCK) && Boolean(demoPassword);
+  const canShowDemo = import.meta.env.DEV || USE_MOCK;
 
   if (status === "authenticated") {
     return <Navigate to={target} replace />;
@@ -239,17 +238,9 @@ function LoginPage(): JSX.Element {
     }
   };
 
-  const handleDemoLogin = async (demoEmail: string) => {
-    if (!demoPassword) return;
-    setPending(true);
+  const handleDemoLogin = (demoEmail: string) => {
+    setEmail(demoEmail);
     setErrorMessage(null);
-    try {
-      await login(demoEmail, demoPassword);
-    } catch (err) {
-      setErrorMessage(describeApiError(err));
-    } finally {
-      setPending(false);
-    }
   };
 
   return (
@@ -337,7 +328,7 @@ function LoginPage(): JSX.Element {
               <button
                 type="button"
                 disabled={pending}
-                onClick={() => handleDemoLogin("business@parksmart.local")}
+                onClick={() => handleDemoLogin("trader@parksmart.local")}
                 style={{ padding: "0.4rem 0.8rem", borderRadius: "4px", backgroundColor: "#f8fafc", border: "1px solid #cbd5e1", fontSize: "0.8rem", cursor: "pointer", textAlign: "left" }}
               >
                 🏢 Business Operator
