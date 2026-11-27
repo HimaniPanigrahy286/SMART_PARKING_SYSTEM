@@ -15,7 +15,7 @@ import { NavigationContainer } from "@react-navigation/native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { api, describeApiError, onAuthLost, refreshTokens, setAccessToken, USE_MOCK } from "./src/api/client";
+import { api, describeApiError, onAuthLost, refreshTokens, setAccessToken } from "./src/api/client";
 import { TokenPair, UserOut } from "./src/api/types";
 import { SessionStore } from "./src/auth/SessionStore";
 import { SimulatedProvider, useSimulatedValue } from "./src/components/DataBadge";
@@ -148,8 +148,8 @@ function LoginScreen({ onSwitchToRegister }: { onSwitchToRegister: () => void })
           )}
         </TouchableOpacity>
 
-        {/* Demo Driver Prefill Button (Dev / Mock mode only) */}
-        {(USE_MOCK || __DEV__) && (
+        {/* Demo Driver Prefill Button (Dev mode only) */}
+        {__DEV__ && (
           <TouchableOpacity
             style={styles.demoBtn}
             onPress={handleDemoLogin}

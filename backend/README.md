@@ -35,23 +35,23 @@ docker compose up --build -d
 ### Step 3: Run Database Migrations
 Apply the full schema migrations up to the frozen baseline:
 ```bash
-docker compose exec backend alembic upgrade head
+docker compose exec api alembic upgrade head
 ```
 
 ### Step 4: Seed Bhubaneswar Demonstration Data
 Populate demo entities, zones, loading docks, facilities, and initial camera registries:
 ```bash
-docker compose exec backend python scripts/seed_demo.py
+docker compose exec api python scripts/seed_demo.py
 ```
 
 ### Step 5: Run Automated Tests
 Execute the complete test suite:
 ```bash
 # Unit and integration tests
-docker compose exec backend pytest tests/unit tests/integration -v
+docker compose exec api pytest tests/unit tests/integration -v
 
 # End-to-end tests
-docker compose exec backend pytest tests/e2e -v
+docker compose exec api pytest tests/e2e -v
 ```
 
 Interactive OpenAPI Swagger documentation is available at:

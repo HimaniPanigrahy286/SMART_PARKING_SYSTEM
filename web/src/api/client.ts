@@ -1,7 +1,4 @@
 import type { ApiErrorBody, ErrorEnvelope, TokenPair } from "./types";
-import { handleMockRequest } from "./mock";
-
-export const USE_MOCK: boolean = import.meta.env.DEV && import.meta.env.VITE_USE_MOCK !== "false";
 
 export const API_BASE = "/api/v1";
 
@@ -110,23 +107,6 @@ export async function refreshTokens(): Promise<boolean> {
       return false;
     }
 
-    if (USE_MOCK) {
-      try {
-        const pair = await handleMockRequest<TokenPair>("/auth/refresh", {
-          method: "POST",
-          body: { refresh_token: currentRefreshToken },
-        });
-        tokenStore.save(pair);
-        return true;
-      } catch {
-        tokenStore.clear();
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent("auth:lost"));
-        }
-        return false;
-      }
-    }
-
     try {
       const response = await fetch(`${API_BASE}/auth/refresh`, {
         method: "POST",
@@ -174,27 +154,6 @@ export async function api<T>(path: string, init?: ApiRequestOptions): Promise<T>
   if (init?.auth !== false && tokenStore.access && tokenStore.exp) {
     if (tokenStore.exp - Date.now() < 10000) {
       await refreshTokens();
-    }
-  }
-
-  if (USE_MOCK) {
-    try {
-      return await handleMockRequest<T>(path, init);
-    } catch (err) {
-      if (err instanceof ApiError) {
-        throw err;
-      }
-      if (typeof err === "object" && err !== null && "status" in err && "code" in err) {
-        const mockErr = err as { status: number; code: string; message: string; details?: unknown; requestId?: string };
-        throw new ApiError(
-          mockErr.status,
-          mockErr.code,
-          mockErr.message,
-          mockErr.details ?? null,
-          mockErr.requestId ?? null
-        );
-      }
-      throw new ApiError(500, "INTERNAL_ERROR", "Mock error", null, null);
     }
   }
 

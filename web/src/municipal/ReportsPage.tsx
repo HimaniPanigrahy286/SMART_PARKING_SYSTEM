@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { api, describeApiError, API_BASE, tokenStore, USE_MOCK } from "../api/client";
+import { api, describeApiError, API_BASE, tokenStore } from "../api/client";
 import type { ZoneOut, Page, ReportTable, Provenance } from "../api/types";
 import { DataBadge } from "../components/DataBadge";
 import { useAuth } from "../auth/AuthContext";
@@ -197,31 +197,22 @@ export default function ReportsPage(): JSX.Element {
       const qs = buildQuery("csv");
       const path = `/reports/${reportType}?${qs}`;
 
-      let blob: Blob;
+      const res = await fetch(`${API_BASE}${path}`, {
+        headers: {
+          Authorization: `Bearer ${tokenStore.access ?? ""}`,
+        },
+      });
 
-      if (USE_MOCK) {
-        // In mock mode, get CSV string from mock handler
-        const csvText = await api<string>(path);
-        blob = new Blob([csvText], { type: "text/csv;charset=utf-8;" });
-      } else {
-        // In real backend mode, call fetch with Bearer token
-        const res = await fetch(`${API_BASE}${path}`, {
-          headers: {
-            Authorization: `Bearer ${tokenStore.access ?? ""}`,
-          },
-        });
-
-        if (res.status === 422) {
-          setError("Narrow the range: request exceeded maximum data export threshold");
-          return;
-        }
-
-        if (!res.ok) {
-          throw new Error(`Failed to export report: ${res.statusText}`);
-        }
-
-        blob = await res.blob();
+      if (res.status === 422) {
+        setError("Narrow the range: request exceeded maximum data export threshold");
+        return;
       }
+
+      if (!res.ok) {
+        throw new Error(`Failed to export report: ${res.statusText}`);
+      }
+
+      const blob = await res.blob();
 
       // Trigger temporary download link
       const url = URL.createObjectURL(blob);

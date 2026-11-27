@@ -3,7 +3,7 @@ import { Routes, Route, Navigate, Outlet, NavLink, useLocation } from "react-rou
 import { useAuth } from "./auth/AuthContext";
 import { RequireRole } from "./auth/RequireRole";
 import { SimulatedContext } from "./components/DataBadge";
-import { USE_MOCK, describeApiError } from "./api/client";
+import { describeApiError } from "./api/client";
 import OverviewPage from "./municipal/OverviewPage";
 import LiveZonesPage from "./municipal/LiveZonesPage";
 import CrowdAnalyticsPage from "./municipal/CrowdAnalyticsPage";
@@ -219,7 +219,8 @@ function LoginPage(): JSX.Element {
   const [pending, setPending] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const canShowDemo = import.meta.env.DEV || USE_MOCK;
+  const demoPassword = typeof import.meta.env !== "undefined" ? import.meta.env.VITE_DEMO_PASSWORD : "";
+  const canShowDemo = import.meta.env.DEV && Boolean(demoPassword);
 
   if (status === "authenticated") {
     return <Navigate to={target} replace />;

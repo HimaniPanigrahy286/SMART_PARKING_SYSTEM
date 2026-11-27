@@ -7,7 +7,7 @@ import type {
   BusinessReservationOut,
   BusinessVehicleCategory,
 } from "./businessApi";
-import { USE_MOCK, VEHICLE_CATEGORIES, bizApi, describeApiError, fmtIstRange, istYmd, theme, useReservationEvents } from "./businessApi";
+import { VEHICLE_CATEGORIES, bizApi, describeApiError, fmtIstRange, istYmd, theme, useReservationEvents } from "./businessApi";
 
 interface Slot {
   bayId: string;
@@ -91,18 +91,14 @@ export function LoadingZonesPage(): JSX.Element {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!slot || !startIso || !endIso) return;
-    if (!USE_MOCK) {
-      setSubmitError("Business account not linked");
-      return;
-    }
+    const trimmedManifest = manifestRef.trim();
     const body: BusinessLoadingReservationCreate = {
       zone_id: zoneId,
       bay_id: mode === "specific" ? slot.bayId : null,
-      business_id: "biz-demo",
       start: startIso,
       end: endIso,
       vehicle_category: category,
-      delivery_manifest_ref: manifestRef.trim() || null,
+      delivery_info: trimmedManifest ? { description: trimmedManifest } : {},
     };
     setSubmitting(true);
     setSubmitError(null);

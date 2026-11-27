@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { LiveEvent, Occupancy } from "../api/types";
-import { API_BASE, USE_MOCK, getAccessToken, refreshTokens } from "../api/client";
-import { MOCK_BAYS, MOCK_LIVE } from "../api/mock";
+import type { LiveEvent } from "../api/types";
+import { API_BASE, getAccessToken, refreshTokens } from "../api/client";
 
 export function useLiveStream(opts: {
   onEvent: (e: LiveEvent) => void;
@@ -38,70 +37,6 @@ export function useLiveStream(opts: {
         retryTimerRef.current = null;
       }
       return;
-    }
-
-    if (USE_MOCK) {
-      // Mock mode: set connected=true and emit simulated events every 4s
-      setConnected(true);
-      let tick = 0;
-      const demoZoneId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-      const demoBayIds = [
-        "a0000001-0000-4000-8000-000000000001",
-        "a0000002-0000-4000-8000-000000000002",
-        "a0000003-0000-4000-8000-000000000003",
-      ];
-
-      const interval = window.setInterval(() => {
-        tick++;
-        const bayId = demoBayIds[(tick - 1) % demoBayIds.length]!;
-        const nextOccupancy: Occupancy = tick % 2 === 0 ? "free" : "occupied";
-
-        // Update local mock bay status in-memory for consistency
-        const zoneBays = MOCK_BAYS[demoZoneId];
-        if (zoneBays) {
-          const target = zoneBays.find((b) => b.bay.id === bayId);
-          if (target) {
-            target.status.occupancy = nextOccupancy;
-            target.status.observed_at = new Date().toISOString();
-          }
-          const live = MOCK_LIVE[demoZoneId];
-          if (live) {
-            const occCount = zoneBays.filter((b) => b.status.occupancy === "occupied").length;
-            live.occupied_bays = occCount;
-            live.available_bays = zoneBays.length - occCount;
-            live.observed_at = new Date().toISOString();
-          }
-        }
-
-        const now = Date.now();
-        setLastEventAt(now);
-
-        // Emit simulated bay_changed event
-        onEventRef.current({
-          event: "bay_changed",
-          data: {
-            bay_id: bayId,
-            zone_id: demoZoneId,
-            occupancy: nextOccupancy,
-            observed_at: new Date(now).toISOString(),
-          },
-        });
-
-        // Periodically emit zone_summary
-        if (tick % 3 === 0) {
-          onEventRef.current({
-            event: "zone_summary",
-            data: {
-              zone_id: demoZoneId,
-            },
-          });
-        }
-      }, 4000);
-
-      return () => {
-        clearInterval(interval);
-        setConnected(false);
-      };
     }
 
     // Real SSE streaming mode via fetch
