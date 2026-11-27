@@ -25,7 +25,13 @@ import numpy as np
 
 logger = logging.getLogger("parksmart.forecast.baselines")
 
-APP_TZ = ZoneInfo("Asia/Kolkata")
+try:
+    from app.core.clock import APP_TZ
+except Exception:
+    try:
+        APP_TZ = ZoneInfo("Asia/Kolkata")
+    except Exception:
+        APP_TZ = timezone(timedelta(hours=5, minutes=30), name="Asia/Kolkata")
 
 
 @dataclass(frozen=True)

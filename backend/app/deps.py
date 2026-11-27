@@ -64,6 +64,8 @@ async def get_current_user(
         raise Unauthorized("User inactive or account does not exist")
 
     status = getattr(user, "status", "pending")
+    if status == "suspended":
+        raise Forbidden("Account suspended")
     if status != "approved":
         raise AccountPending("Account awaiting approval")
 

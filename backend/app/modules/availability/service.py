@@ -167,6 +167,7 @@ async def estimate(
     )
 
     is_near_term = estimated <= now_dt + timedelta(minutes=settings.agg_interval_min)
+    n_hist: int | None = None
 
     # Method 1: Nowcast (immediate arrival and live telemetry available)
     if is_near_term and live.data_state == DataState.LIVE and live.available is not None:

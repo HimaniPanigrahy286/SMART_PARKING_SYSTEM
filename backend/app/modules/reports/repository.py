@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import Float, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.forecast import DemandForecast, OccupancyAggregate
@@ -141,7 +141,7 @@ async def forecast_vs_actual(
         select(
             DemandForecast.target_ts,
             DemandForecast.mean,
-            func.cast(actual_col, func.Float),
+            cast(actual_col, Float),
             DemandForecast.model_version_id,
         )
         .join(

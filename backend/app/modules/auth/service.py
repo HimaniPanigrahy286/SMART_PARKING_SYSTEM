@@ -141,11 +141,13 @@ async def login(db: AsyncSession, body: LoginRequest) -> TokenPair:
     if not verify_password(body.password, user.password_hash):
         raise InvalidCredentials("Invalid email or password")
 
-    if not user.is_active or user.status == "suspended":
-        raise Forbidden("Account suspended")
+    if not user.is_active:
+        raise Forbidden("Account inactive")
 
-    if user.status == "pending":
-        raise AccountPending("Account awaiting approval")
+    if user.status != "approved":
+        if user.status == "pending":
+            raise AccountPending("Account awaiting approval")
+        raise Forbidden(f"Account {user.status}")
 
     if needs_rehash(user.password_hash):
         new_hash = hash_password(body.password)
@@ -175,10 +177,12 @@ async def refresh(db: AsyncSession, raw_refresh_token: str) -> TokenPair:
         raise TokenInvalid("Refresh token expired")
 
     user = await user_repo.get_user_by_id(db, row.user_id)
-    if user is None or not user.is_active or user.status == "suspended":
-        raise Forbidden("Account inactive or suspended")
-    if user.status == "pending":
-        raise AccountPending("Account awaiting approval")
+    if user is None or not user.is_active:
+        raise Forbidden("Account inactive")
+    if user.status != "approved":
+        if user.status == "pending":
+            raise AccountPending("Account awaiting approval")
+        raise Forbidden(f"Account {user.status}")
 
     # Revoke old token and issue fresh pair
     await repo.revoke(db, row, now=now)

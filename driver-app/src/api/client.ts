@@ -314,7 +314,11 @@ export async function api<T>(path: string, options: RequestInitOptions = {}): Pr
       details: null,
       request_id: "client-generated",
     };
-    throw new ApiError(res.status, errorBody.code, errorBody.message, errorBody.details, errorBody.request_id);
+    const details =
+      errorBody.details && typeof errorBody.details === "object" && !Array.isArray(errorBody.details)
+        ? (errorBody.details as Record<string, any>)
+        : null;
+    throw new ApiError(res.status, errorBody.code, errorBody.message, details, errorBody.request_id);
   }
 
   return resJson as T;

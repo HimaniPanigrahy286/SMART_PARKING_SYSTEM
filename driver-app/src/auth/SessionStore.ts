@@ -8,10 +8,7 @@ let memoryRefreshToken: string | null = null;
 // Native availability never changes at runtime; ask once and reuse the promise.
 let availabilityPromise: Promise<boolean> | null = null;
 function secureAvailable(): Promise<boolean> {
-  if (!availabilityPromise) {
-    availabilityPromise = SecureStore.isAvailableAsync().catch(() => false);
-  }
-  return availabilityPromise;
+  return (availabilityPromise ??= SecureStore.isAvailableAsync().catch(() => false));
 }
 
 export const SessionStore = {
