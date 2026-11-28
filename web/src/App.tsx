@@ -1,4 +1,4 @@
-import React, { useState, useContext } from "react";
+import React, { useState, useContext, Suspense, lazy } from "react";
 import { Routes, Route, Navigate, Outlet, NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "./auth/AuthContext";
 import { RequireRole } from "./auth/RequireRole";
@@ -15,7 +15,40 @@ import DevicesPage from "./field/DevicesPage";
 import MaintenancePage from "./field/MaintenancePage";
 import BookingsPage from "./business/BookingsPage";
 import LoadingZonesPage from "./business/LoadingZonesPage";
+import { LoginShell } from "./login/LoginShell";
+import { IntroGate } from "./intro/IntroGate";
 import type { Role, RegisterBody } from "./api/types";
+
+const LandingPage = lazy(() => import("./landing/LandingPage"));
+
+// --- Root Landing / Home Handler ---
+function RootRoute(): JSX.Element | null {
+  const { status, roles } = useAuth();
+
+  if (status === "loading") {
+    return null;
+  }
+
+  if (status === "authenticated") {
+    if (roles.has("driver")) {
+      return (
+        <div style={{ padding: "3rem", textAlign: "center" }}>
+          <h2>Driver Account</h2>
+          <p>This web dashboard is for municipal, operational, and commercial staff. Drivers should use the ParkSMART mobile app.</p>
+        </div>
+      );
+    }
+    return <Navigate to={getHomePath(roles)} replace />;
+  }
+
+  return (
+    <IntroGate>
+      <Suspense fallback={null}>
+        <LandingPage />
+      </Suspense>
+    </IntroGate>
+  );
+}
 
 // --- Role-based Home Path Helper ---
 export function getHomePath(roles: ReadonlySet<Role>): string {
@@ -183,30 +216,6 @@ function navStyle(isActive: boolean): React.CSSProperties {
   };
 }
 
-// --- Home Redirect ---
-function HomeRedirect(): JSX.Element {
-  const { status, roles } = useAuth();
-
-  if (status === "loading") {
-    return <div style={{ padding: "2rem", textAlign: "center" }}>Checking authentication...</div>;
-  }
-
-  if (status === "anonymous") {
-    return <Navigate to="/login" replace />;
-  }
-
-  if (roles.has("driver")) {
-    return (
-      <div style={{ padding: "3rem", textAlign: "center" }}>
-        <h2>Driver Account</h2>
-        <p>This web dashboard is for municipal, operational, and commercial staff. Drivers should use the ParkSMART mobile app.</p>
-      </div>
-    );
-  }
-
-  return <Navigate to={getHomePath(roles)} replace />;
-}
-
 // --- Login Page ---
 function LoginPage(): JSX.Element {
   const { login, status, roles } = useAuth();
@@ -245,22 +254,22 @@ function LoginPage(): JSX.Element {
   };
 
   return (
-    <div style={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "100vh", backgroundColor: "#f1f5f9" }}>
-      <div style={{ width: "100%", maxWidth: "420px", padding: "2rem", backgroundColor: "#ffffff", borderRadius: "8px", boxShadow: "0 4px 6px -1px rgba(0,0,0,0.1)" }}>
-        <h2 style={{ marginTop: 0, marginBottom: "0.5rem", color: "#0f172a" }}>Sign In to ParkSMART</h2>
-        <p style={{ color: "#64748b", fontSize: "0.875rem", marginBottom: "1.5rem" }}>
-          Municipal, Operator & Business Portal
+    <LoginShell>
+      <div>
+        <h2 style={{ marginTop: 0, marginBottom: "0.35rem" }}>Sign In to ParkSMART</h2>
+        <p style={{ fontSize: "0.875rem" }}>
+          Municipal, Operator &amp; Business Portal
         </p>
 
         {errorMessage && (
-          <div style={{ backgroundColor: "#fef2f2", color: "#991b1b", padding: "0.75rem", borderRadius: "6px", marginBottom: "1rem", fontSize: "0.875rem" }}>
+          <div style={{ background: "rgba(255,80,80,0.18)", color: "#FFD0D0", padding: "0.6rem 0.75rem", borderRadius: "10px", marginBottom: "0.75rem", fontSize: "0.85rem" }}>
             {errorMessage}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
           <div>
-            <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 600, color: "#334155", marginBottom: "0.25rem" }}>
+            <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, marginBottom: "0.25rem" }}>
               Email Address
             </label>
             <input
@@ -269,12 +278,11 @@ function LoginPage(): JSX.Element {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               disabled={pending}
-              style={{ width: "100%", padding: "0.5rem", borderRadius: "4px", border: "1px solid #cbd5e1", fontSize: "0.9rem", boxSizing: "border-box" }}
             />
           </div>
 
           <div>
-            <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 600, color: "#334155", marginBottom: "0.25rem" }}>
+            <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, marginBottom: "0.25rem" }}>
               Password
             </label>
             <input
@@ -283,38 +291,25 @@ function LoginPage(): JSX.Element {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               disabled={pending}
-              style={{ width: "100%", padding: "0.5rem", borderRadius: "4px", border: "1px solid #cbd5e1", fontSize: "0.9rem", boxSizing: "border-box" }}
             />
           </div>
 
-          <button
-            type="submit"
-            disabled={pending}
-            style={{
-              padding: "0.6rem 1rem",
-              borderRadius: "4px",
-              backgroundColor: "#2563eb",
-              color: "#ffffff",
-              border: "none",
-              fontWeight: 600,
-              cursor: pending ? "not-allowed" : "pointer",
-            }}
-          >
+          <button type="submit" disabled={pending}>
             {pending ? "Signing in..." : "Sign In"}
           </button>
         </form>
 
         {canShowDemo && (
-          <div style={{ marginTop: "1.5rem", paddingTop: "1.5rem", borderTop: "1px solid #e2e8f0" }}>
-            <p style={{ margin: "0 0 0.5rem 0", fontSize: "0.8rem", color: "#64748b", fontWeight: 600 }}>
+          <div style={{ marginTop: "0.75rem", paddingTop: "0.75rem", borderTop: "1px solid rgba(255, 255, 255, 0.15)" }}>
+            <p style={{ margin: "0 0 0.4rem 0", fontSize: "0.78rem", fontWeight: 600 }}>
               One-Click Demo Login (Dev/Mock Mode):
             </p>
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
               <button
                 type="button"
                 disabled={pending}
                 onClick={() => handleDemoLogin("municipal@parksmart.local")}
-                style={{ padding: "0.4rem 0.8rem", borderRadius: "4px", backgroundColor: "#f8fafc", border: "1px solid #cbd5e1", fontSize: "0.8rem", cursor: "pointer", textAlign: "left" }}
+                style={{ textAlign: "left" }}
               >
                 👤 Municipal Admin
               </button>
@@ -322,7 +317,7 @@ function LoginPage(): JSX.Element {
                 type="button"
                 disabled={pending}
                 onClick={() => handleDemoLogin("field@parksmart.local")}
-                style={{ padding: "0.4rem 0.8rem", borderRadius: "4px", backgroundColor: "#f8fafc", border: "1px solid #cbd5e1", fontSize: "0.8rem", cursor: "pointer", textAlign: "left" }}
+                style={{ textAlign: "left" }}
               >
                 🔧 Field Operator
               </button>
@@ -330,7 +325,7 @@ function LoginPage(): JSX.Element {
                 type="button"
                 disabled={pending}
                 onClick={() => handleDemoLogin("trader@parksmart.local")}
-                style={{ padding: "0.4rem 0.8rem", borderRadius: "4px", backgroundColor: "#f8fafc", border: "1px solid #cbd5e1", fontSize: "0.8rem", cursor: "pointer", textAlign: "left" }}
+                style={{ textAlign: "left" }}
               >
                 🏢 Business Operator
               </button>
@@ -338,11 +333,11 @@ function LoginPage(): JSX.Element {
           </div>
         )}
 
-        <div style={{ marginTop: "1.25rem", textAlign: "center", fontSize: "0.85rem", color: "#64748b" }}>
-          Don't have an account? <NavLink to="/register" style={{ color: "#2563eb" }}>Register</NavLink>
+        <div style={{ marginTop: "0.75rem", textAlign: "center", fontSize: "0.85rem" }}>
+          Don't have an account? <NavLink to="/register">Register</NavLink>
         </div>
       </div>
-    </div>
+    </LoginShell>
   );
 }
 
@@ -531,14 +526,12 @@ function NotFoundPage(): JSX.Element {
 export default function App(): JSX.Element {
   return (
     <Routes>
-      <Route path="/" element={<HomeRedirect />} />
+      <Route path="/" element={<RootRoute />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
 
       {/* Role-Protected Layout */}
       <Route element={<Layout />}>
-        {/* Index route redirects to role-based home */}
-        <Route index element={<HomeRedirect />} />
 
         {/* Municipal Routes */}
         <Route
