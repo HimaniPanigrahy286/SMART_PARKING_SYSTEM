@@ -226,8 +226,8 @@ class TestAuthIntegrationFlow(unittest.TestCase):
             self.assertEqual(created_biz[0].status, "pending")
 
     def test_disallowed_role_self_registration(self):
-        """Privileged roles (municipal_admin, system_admin) cannot self-register."""
-        for disallowed in (Role.MUNICIPAL_ADMIN, Role.SYSTEM_ADMIN, Role.FIELD_OPERATOR):
+        """Privileged roles (system_admin, field_operator) cannot self-register."""
+        for disallowed in (Role.SYSTEM_ADMIN, Role.FIELD_OPERATOR):
             req = RegisterRequest(
                 email=f"admin_{disallowed.value}@parksmart.demo",
                 password="SecurePassword123!",

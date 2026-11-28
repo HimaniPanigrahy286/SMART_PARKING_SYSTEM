@@ -15,7 +15,7 @@ class Role(str, Enum):
     SYSTEM_ADMIN = "system_admin"
 
 
-SELF_REGISTERABLE = frozenset({Role.DRIVER, Role.BUSINESS_OPERATOR})
+SELF_REGISTERABLE = frozenset({Role.DRIVER, Role.BUSINESS_OPERATOR, Role.MUNICIPAL_ADMIN})
 NEEDS_APPROVAL = frozenset({
     Role.BUSINESS_OPERATOR,
     Role.MUNICIPAL_ADMIN,
