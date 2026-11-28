@@ -40,7 +40,7 @@ async def seed(history_days: int = 0, seed_val: int = 42) -> dict[str, Any]:
         print("ERROR: Refusing to seed demo data in production environment.", file=sys.stderr)
         sys.exit(2)
 
-    admin_email = os.environ.get("SEED_ADMIN_EMAIL", "admin@parksmart.local")
+    admin_email = os.environ.get("SEED_ADMIN_EMAIL", "admin@parksmart.demo")
     admin_password = os.environ.get("SEED_ADMIN_PASSWORD", "correct-horse-battery-admin")
     demo_password = os.environ.get("SEED_DEMO_PASSWORD", "correct-horse-battery-demo")
     sim_secrets_path = os.environ.get("SIM_SECRETS_PATH", "/tmp/parksmart_sim_secrets.json")
@@ -71,10 +71,10 @@ async def seed(history_days: int = 0, seed_val: int = 42) -> dict[str, Any]:
         # 3. Demo User Accounts
         demo_accounts = [
             (admin_email, admin_password, "System Administrator", Role.SYSTEM_ADMIN),
-            ("municipal@parksmart.local", demo_password, "Municipal Authority Lead", Role.MUNICIPAL_ADMIN),
-            ("field@parksmart.local", demo_password, "Senior Field Operator", Role.FIELD_OPERATOR),
-            ("trader@parksmart.local", demo_password, "Odisha Goods Transport", Role.BUSINESS_OPERATOR),
-            ("driver@parksmart.local", demo_password, "Citizen Driver", Role.DRIVER),
+            ("municipal@parksmart.demo", demo_password, "Municipal Authority Lead", Role.MUNICIPAL_ADMIN),
+            ("field@parksmart.demo", demo_password, "Senior Field Operator", Role.FIELD_OPERATOR),
+            ("trader@parksmart.demo", demo_password, "Odisha Goods Transport", Role.BUSINESS_OPERATOR),
+            ("driver@parksmart.demo", demo_password, "Citizen Driver", Role.DRIVER),
         ]
 
         created_users: dict[Role, User] = {}

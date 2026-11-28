@@ -69,7 +69,7 @@ async def lifespan(app: FastAPI):
     # Initialize MQTT Ingestion Consumer
     consumer_task = None
     consumer = None
-    if settings.app_env != "test":
+    if settings.app_env != "test" and settings.mqtt_enabled:
         try:
             from app.modules.ingestion.mqtt_consumer import MqttConsumer
             consumer = MqttConsumer(settings, SessionFactory, hub)

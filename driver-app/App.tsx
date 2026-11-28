@@ -15,7 +15,7 @@ import { NavigationContainer } from "@react-navigation/native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { api, describeApiError, onAuthLost, refreshTokens, setAccessToken } from "./src/api/client";
+import { api, API_BASE, describeApiError, onAuthLost, refreshTokens, setAccessToken } from "./src/api/client";
 import { TokenPair, UserOut } from "./src/api/types";
 import { SessionStore } from "./src/auth/SessionStore";
 import { SimulatedProvider, useSimulatedValue } from "./src/components/DataBadge";
@@ -73,7 +73,17 @@ function LoginScreen({ onSwitchToRegister }: { onSwitchToRegister: () => void })
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [slowConnect, setSlowConnect] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!loading) {
+      setSlowConnect(false);
+      return;
+    }
+    const t = setTimeout(() => setSlowConnect(true), 5000);
+    return () => clearTimeout(t);
+  }, [loading]);
 
   const handleLogin = async (eUser?: string, ePass?: string) => {
     setError(null);
@@ -142,7 +152,10 @@ function LoginScreen({ onSwitchToRegister }: { onSwitchToRegister: () => void })
           activeOpacity={0.8}
         >
           {loading ? (
-            <ActivityIndicator color="#FFFFFF" />
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <ActivityIndicator color="#FFFFFF" />
+              {slowConnect && <Text style={styles.authSubmitBtnText}>Still connecting...</Text>}
+            </View>
           ) : (
             <Text style={styles.authSubmitBtnText}>Sign In as Driver</Text>
           )}
@@ -150,14 +163,19 @@ function LoginScreen({ onSwitchToRegister }: { onSwitchToRegister: () => void })
 
         {/* Demo Driver Prefill Button (Dev mode only) */}
         {__DEV__ && (
-          <TouchableOpacity
-            style={styles.demoBtn}
-            onPress={handleDemoLogin}
-            disabled={loading}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.demoBtnText}>⚡ Prefill Demo Driver Email</Text>
-          </TouchableOpacity>
+          <>
+            <TouchableOpacity
+              style={styles.demoBtn}
+              onPress={handleDemoLogin}
+              disabled={loading}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.demoBtnText}>⚡ Prefill Demo Driver Email</Text>
+            </TouchableOpacity>
+            <Text style={{ color: "#64748B", fontSize: 11, textAlign: "center", marginTop: 8 }}>
+              API: {API_BASE}
+            </Text>
+          </>
         )}
 
         <View style={styles.switchAuthRow}>
@@ -181,7 +199,17 @@ function RegisterScreen({ onSwitchToLogin }: { onSwitchToLogin: () => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [slowConnect, setSlowConnect] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!loading) {
+      setSlowConnect(false);
+      return;
+    }
+    const t = setTimeout(() => setSlowConnect(true), 5000);
+    return () => clearTimeout(t);
+  }, [loading]);
 
   const handleRegister = async () => {
     if (!fullName.trim()) {
@@ -414,11 +442,15 @@ export default function App(): JSX.Element {
   }, []);
 
   const login = async (email: string, pass: string) => {
-    await api<TokenPair>("/auth/login", {
+    const tokens = await api<TokenPair>("/auth/login", {
       method: "POST",
       body: { email, password: pass },
       auth: false,
+      timeoutMs: 25000,
+      retries: 1,
     });
+    setAccessToken(tokens.access_token, tokens.expires_in);
+    await SessionStore.save(tokens.refresh_token);
     const me = await api<UserOut>("/users/me");
     if (!me.roles.includes("driver")) {
       await SessionStore.clear();

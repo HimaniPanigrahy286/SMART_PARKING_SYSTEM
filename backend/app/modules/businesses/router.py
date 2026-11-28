@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Response, status
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -172,16 +172,17 @@ async def change_business_member_role(
     return MemberOut.model_validate(res)
 
 
-@router.delete("/{id}/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{id}/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
 async def remove_business_member(
     id: uuid.UUID,
     user_id: uuid.UUID,
     current: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     _user=Depends(require_roles(Role.BUSINESS_OPERATOR, Role.SYSTEM_ADMIN)),
-) -> None:
+) -> Response:
     """Removes a staff member from the business."""
     await service.remove_member(db, current, id, user_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/{id}/vehicles", response_model=list[VehicleOut])
@@ -222,13 +223,14 @@ async def add_business_vehicle(
     )
 
 
-@router.delete("/{id}/vehicles/{vehicle_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{id}/vehicles/{vehicle_id}", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
 async def remove_business_vehicle(
     id: uuid.UUID,
     vehicle_id: uuid.UUID,
     current: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     _user=Depends(require_roles(Role.BUSINESS_OPERATOR, Role.SYSTEM_ADMIN)),
-) -> None:
+) -> Response:
     """Removes a vehicle from the business fleet."""
     await service.remove_vehicle(db, current, id, vehicle_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

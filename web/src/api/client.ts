@@ -1,6 +1,7 @@
 import type { ApiErrorBody, ErrorEnvelope, TokenPair } from "./types";
 
 export const API_BASE = "/api/v1";
+export const USE_MOCK = false;
 
 export class ApiError extends Error {
   status: number;
@@ -37,6 +38,15 @@ export function describeApiError(err: unknown): string {
         return "Account suspended or insufficient permissions";
       case "RATE_LIMITED":
         return "Too many attempts, wait a minute";
+      case "VALIDATION_ERROR": {
+        const d = err.details as { fields?: Array<{ loc?: unknown[]; msg?: string }> } | null;
+        if (d?.fields?.length) {
+          return d.fields
+            .map((f) => `${(f.loc ?? []).slice(-1)[0] ?? "field"}: ${f.msg ?? "invalid"}`)
+            .join("; ");
+        }
+        return err.message;
+      }
       default:
         return err.message;
     }

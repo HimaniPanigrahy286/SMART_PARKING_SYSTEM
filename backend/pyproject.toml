@@ -20,6 +20,7 @@ dependencies = [
     "pyjwt",
     "aiomqtt",
     "geoalchemy2",
+    "shapely==2.2.0",
     "numpy",
     "pandas",
     "statsmodels",

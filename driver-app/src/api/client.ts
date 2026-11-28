@@ -27,14 +27,16 @@ export class ApiError extends Error {
   code: string;
   details: unknown;
   requestId: string | null;
+  endpoint: string | null;
 
-  constructor(status: number, code: string, message: string, details: unknown = null, requestId: string | null = null) {
+  constructor(status: number, code: string, message: string, details: unknown = null, requestId: string | null = null, endpoint: string | null = null) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.details = details;
     this.requestId = requestId;
+    this.endpoint = endpoint;
   }
 }
 
@@ -58,6 +60,9 @@ export function describeApiError(err: unknown): string {
       if (err.code === "AUTH_TOKEN_EXPIRED") {
         return "Session expired. Please log in again.";
       }
+      if (__DEV__ && err.endpoint) {
+        return `401 on ${err.endpoint}: ${err.message || "Authentication required."}`;
+      }
       return "Authentication required.";
     }
     if (err.status === 403) {
@@ -80,8 +85,11 @@ export function describeApiError(err: unknown): string {
       const retryAfter = detailsObj?.retry_after_s ? ` (retry in ${detailsObj.retry_after_s}s)` : "";
       return `Too many requests. Please wait a moment${retryAfter}.`;
     }
-    if (err.status === 503) {
-      return "Service temporarily unavailable. Please try again later.";
+    if (err.status === 0 || err.code === "NETWORK_ERROR") {
+      return `Unable to reach server (${API_BASE}). ${err.message}`;
+    }
+    if (err.status >= 500) {
+      return err.message || `Server error (${err.status}). Please try again later.`;
     }
     return err.message || "Server error occurred.";
   }
@@ -179,6 +187,8 @@ interface RequestInitOptions {
   body?: unknown;
   query?: Record<string, string | number | boolean | undefined | null>;
   auth?: boolean;
+  timeoutMs?: number;
+  retries?: number;
 }
 
 /**
@@ -187,7 +197,7 @@ interface RequestInitOptions {
 export async function api<T>(path: string, options: RequestInitOptions = {}): Promise<T> {
   assertHttpsInProd();
 
-  const { method = "GET", body, query, auth = true } = options;
+  const { method = "GET", body, query, auth = true, timeoutMs = 10000, retries = 0 } = options;
 
   // Pre-expiry rotation check (10 seconds margin)
   if (auth && inMemoryAccessToken && inMemoryAccessExpiry && Date.now() > inMemoryAccessExpiry - 10000) {
@@ -216,21 +226,38 @@ export async function api<T>(path: string, options: RequestInitOptions = {}): Pr
 
   const url = `${API_BASE}${path}${queryString}`;
 
-  let res: Response;
-  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-  const timeoutId = controller ? setTimeout(() => controller.abort(), 10000) : null;
+  let res!: Response;
+  let lastErr: ApiError | null = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
 
-  try {
-    res = await fetch(url, {
-      method,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-      signal: controller?.signal,
-    });
-    if (timeoutId) clearTimeout(timeoutId);
-  } catch (networkErr) {
-    if (timeoutId) clearTimeout(timeoutId);
-    throw new ApiError(0, "NETWORK_ERROR", networkErr instanceof Error ? networkErr.message : "Network request failed");
+    try {
+      res = await fetch(url, {
+        method,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        signal: controller?.signal,
+      });
+      if (timeoutId) clearTimeout(timeoutId);
+      lastErr = null;
+      break;
+    } catch (networkErr) {
+      if (timeoutId) clearTimeout(timeoutId);
+      const msg =
+        networkErr instanceof Error && networkErr.name === "AbortError"
+          ? `Request timed out after ${Math.round(timeoutMs / 1000)}s`
+          : networkErr instanceof Error
+            ? networkErr.message
+            : "Network request failed";
+      if (__DEV__) {
+        console.warn(`[API] Network/Timeout error on ${method} ${url} (attempt ${attempt + 1}):`, msg);
+      }
+      lastErr = new ApiError(0, "NETWORK_ERROR", msg);
+    }
+  }
+  if (lastErr) {
+    throw lastErr;
   }
 
   // Handle 401 expired rotation retry
@@ -272,7 +299,10 @@ export async function api<T>(path: string, options: RequestInitOptions = {}): Pr
       errorBody.details && typeof errorBody.details === "object" && !Array.isArray(errorBody.details)
         ? (errorBody.details as Record<string, any>)
         : null;
-    throw new ApiError(res.status, errorBody.code, errorBody.message, details, errorBody.request_id);
+    if (__DEV__) {
+      console.warn(`[API] HTTP ${res.status} on ${method} ${url}:`, errorBody.code, errorBody.message);
+    }
+    throw new ApiError(res.status, errorBody.code, errorBody.message, details, errorBody.request_id, `${method} ${path}`);
   }
 
   return resJson as T;

@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     """Typed, validated settings loaded from environment."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(".env", "../.env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     refresh_ttl_days: int = 14
 
     # MQTT
+    mqtt_enabled: bool = False
     mqtt_host: str = "mosquitto"
     mqtt_port: int = 8883
     mqtt_username: str = "backend"

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.deps import get_db
@@ -49,13 +49,14 @@ async def refresh_tokens(
     return await service.refresh(db, body.refresh_token)
 
 
-@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
 async def logout(
     body: LogoutRequest,
     db: AsyncSession = Depends(get_db),
-) -> None:
+) -> Response:
     """Revokes the given refresh token."""
     await service.logout(db, body.refresh_token)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/password-reset/request", status_code=status.HTTP_501_NOT_IMPLEMENTED)

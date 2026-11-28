@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rbac import Role
@@ -35,14 +35,15 @@ async def update_my_profile(
     return await service.update_profile(db, current.id, body)
 
 
-@router.post("/me/password", status_code=status.HTTP_204_NO_CONTENT)
+@router.post("/me/password", status_code=status.HTTP_204_NO_CONTENT, response_model=None)
 async def change_my_password(
     body: PasswordChange,
     current: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> None:
+) -> Response:
     """Changes password for the current user and invalidates all existing sessions."""
     await service.change_password(db, current.id, body)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("", response_model=Page[UserOut])
