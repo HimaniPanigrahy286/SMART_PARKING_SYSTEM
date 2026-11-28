@@ -1,13 +1,13 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 import type { DataState, Provenance, Reliability, CrowdLevel } from "../api/types";
-import { USE_MOCK } from "../api/client";
+
 
 /**
- * Returns the provided provenance if present; otherwise falls back to
- * "simulated" when USE_MOCK is true and "observed" when false.
+ * Returns the provided provenance if present; otherwise "observed",
+ * since the app now reads real data from the database.
  */
 export function dataProvenance(provenance?: Provenance | null): Provenance {
-  return provenance ?? (USE_MOCK ? "simulated" : "observed");
+  return provenance ?? "observed";
 }
 
 export interface SimulatedContextValue {
