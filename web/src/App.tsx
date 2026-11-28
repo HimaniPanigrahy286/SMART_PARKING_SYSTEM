@@ -1,5 +1,5 @@
 import React, { useState, useContext, Suspense, lazy } from "react";
-import { Routes, Route, Navigate, Outlet, NavLink, useLocation } from "react-router-dom";
+import { Routes, Route, Navigate, Outlet, NavLink, useLocation, useSearchParams } from "react-router-dom";
 import { useAuth } from "./auth/AuthContext";
 import { RequireRole } from "./auth/RequireRole";
 import { SimulatedContext } from "./components/DataBadge";
@@ -16,6 +16,7 @@ import MaintenancePage from "./field/MaintenancePage";
 import BookingsPage from "./business/BookingsPage";
 import LoadingZonesPage from "./business/LoadingZonesPage";
 import { LoginShell } from "./login/LoginShell";
+import { SHOW_DEMO_LOGINS } from "./login/config";
 import { IntroGate } from "./intro/IntroGate";
 import type { Role, RegisterBody } from "./api/types";
 
@@ -71,7 +72,7 @@ function Layout(): JSX.Element {
 
   const homePath = getHomePath(roles);
   const isMunicipal = roles.has("municipal_admin") || roles.has("system_admin");
-  const isField = roles.has("field_operator") || roles.has("system_admin");
+  const isField = roles.has("field_operator") || roles.has("municipal_admin") || roles.has("system_admin");
   const isBusiness = roles.has("business_operator");
 
   return (
@@ -216,31 +217,82 @@ function navStyle(isActive: boolean): React.CSSProperties {
   };
 }
 
-// --- Login Page ---
+// --- Login / Register Page ---
 function LoginPage(): JSX.Element {
-  const { login, status, roles } = useAuth();
+  const { login, register, status, roles } = useAuth();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const isRegister = searchParams.get("mode") === "register";
+
   const from = (location.state as { from?: { pathname: string } })?.from?.pathname;
   const target = from && from !== "/" ? from : getHomePath(roles);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [role, setRole] = useState<Role>("municipal_admin");
+  const [businessName, setBusinessName] = useState("");
   const [pending, setPending] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const demoPassword = typeof import.meta.env !== "undefined" ? import.meta.env.VITE_DEMO_PASSWORD : "";
-  const canShowDemo = import.meta.env.DEV && Boolean(demoPassword);
+  const canShowDemo = SHOW_DEMO_LOGINS && import.meta.env.DEV && Boolean(demoPassword);
 
   if (status === "authenticated") {
     return <Navigate to={target} replace />;
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const switchMode = (mode: "login" | "register") => {
+    setErrorMessage(null);
+    setNotice(null);
+    if (mode === "register") {
+      setSearchParams({ mode: "register" });
+    } else {
+      setSearchParams({});
+    }
+  };
+
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setPending(true);
     setErrorMessage(null);
     try {
       await login(email, password);
+    } catch (err) {
+      setErrorMessage(describeApiError(err));
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (password.length < 10 || password.length > 128) {
+      setErrorMessage("Password must be between 10 and 128 characters");
+      return;
+    }
+    if (role === "business_operator" && !businessName.trim()) {
+      setErrorMessage("Business name is required for Business Operators");
+      return;
+    }
+
+    setPending(true);
+    setErrorMessage(null);
+    try {
+      const payload: RegisterBody = {
+        email: email.trim().toLowerCase(),
+        password,
+        full_name: fullName.trim(),
+        role,
+        business_name: role === "business_operator" ? businessName.trim() : null,
+      };
+      const user = await register(payload);
+      if (user.status === "pending") {
+        setNotice("Registration submitted! Your account is awaiting administrator approval before you can sign in.");
+      } else {
+        setNotice("Account created successfully. You can now sign in.");
+      }
     } catch (err) {
       setErrorMessage(describeApiError(err));
     } finally {
@@ -256,10 +308,27 @@ function LoginPage(): JSX.Element {
   return (
     <LoginShell>
       <div>
-        <h2 style={{ marginTop: 0, marginBottom: "0.35rem" }}>Sign In to ParkSMART</h2>
+        <h2 style={{ marginTop: 0, marginBottom: "0.35rem" }}>
+          {isRegister ? "Register for ParkSMART" : "Sign In to ParkSMART"}
+        </h2>
         <p style={{ fontSize: "0.875rem" }}>
           Municipal, Operator &amp; Business Portal
         </p>
+
+        {notice && (
+          <div style={{ background: "rgba(34,197,94,0.18)", color: "#D0FFD8", padding: "0.6rem 0.75rem", borderRadius: "10px", marginBottom: "0.75rem", fontSize: "0.85rem" }}>
+            {notice}
+            <div style={{ marginTop: "0.5rem" }}>
+              <button
+                type="button"
+                onClick={() => switchMode("login")}
+                style={{ background: "none", border: "none", padding: 0, color: "#D0FFD8", fontWeight: 600, cursor: "pointer", textDecoration: "underline" }}
+              >
+                Proceed to Login →
+              </button>
+            </div>
+          </div>
+        )}
 
         {errorMessage && (
           <div style={{ background: "rgba(255,80,80,0.18)", color: "#FFD0D0", padding: "0.6rem 0.75rem", borderRadius: "10px", marginBottom: "0.75rem", fontSize: "0.85rem" }}>
@@ -267,235 +336,180 @@ function LoginPage(): JSX.Element {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-          <div>
-            <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, marginBottom: "0.25rem" }}>
-              Email Address
-            </label>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              disabled={pending}
-            />
-          </div>
-
-          <div>
-            <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, marginBottom: "0.25rem" }}>
-              Password
-            </label>
-            <input
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={pending}
-            />
-          </div>
-
-          <button type="submit" disabled={pending}>
-            {pending ? "Signing in..." : "Sign In"}
-          </button>
-        </form>
-
-        {canShowDemo && (
-          <div style={{ marginTop: "0.75rem", paddingTop: "0.75rem", borderTop: "1px solid rgba(255, 255, 255, 0.15)" }}>
-            <p style={{ margin: "0 0 0.4rem 0", fontSize: "0.78rem", fontWeight: 600 }}>
-              One-Click Demo Login (Dev/Mock Mode):
-            </p>
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => handleDemoLogin("municipal@parksmart.local")}
-                style={{ textAlign: "left" }}
-              >
-                👤 Municipal Admin
-              </button>
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => handleDemoLogin("field@parksmart.local")}
-                style={{ textAlign: "left" }}
-              >
-                🔧 Field Operator
-              </button>
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => handleDemoLogin("trader@parksmart.local")}
-                style={{ textAlign: "left" }}
-              >
-                🏢 Business Operator
-              </button>
-            </div>
-          </div>
-        )}
-
-        <div style={{ marginTop: "0.75rem", textAlign: "center", fontSize: "0.85rem" }}>
-          Don't have an account? <NavLink to="/register">Register</NavLink>
-        </div>
-      </div>
-    </LoginShell>
-  );
-}
-
-// --- Register Page ---
-function RegisterPage(): JSX.Element {
-  const { register } = useAuth();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [fullName, setFullName] = useState("");
-  const [role, setRole] = useState<Role>("driver");
-  const [businessName, setBusinessName] = useState("");
-  const [pending, setPending] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (password.length < 10 || password.length > 128) {
-      setErrorMsg("Password must be between 10 and 128 characters");
-      return;
-    }
-    if (role === "business_operator" && !businessName.trim()) {
-      setErrorMsg("Business name is required for Business Operators");
-      return;
-    }
-
-    setPending(true);
-    setErrorMsg(null);
-    try {
-      const payload: RegisterBody = {
-        email: email.trim().toLowerCase(),
-        password,
-        full_name: fullName.trim(),
-        role,
-        business_name: role === "business_operator" ? businessName.trim() : null,
-      };
-      const user = await register(payload);
-      if (user.status === "pending" || role === "business_operator") {
-        setNotice("Registration submitted! Your account is awaiting administrator approval before you can sign in.");
-      } else {
-        setNotice("Account created successfully. You can now sign in.");
-      }
-    } catch (err) {
-      setErrorMsg(describeApiError(err));
-    } finally {
-      setPending(false);
-    }
-  };
-
-  return (
-    <div style={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "100vh", backgroundColor: "#f1f5f9" }}>
-      <div style={{ width: "100%", maxWidth: "440px", padding: "2rem", backgroundColor: "#ffffff", borderRadius: "8px", boxShadow: "0 4px 6px -1px rgba(0,0,0,0.1)" }}>
-        <h2 style={{ marginTop: 0, marginBottom: "0.5rem", color: "#0f172a" }}>Register for ParkSMART</h2>
-
-        {notice && (
-          <div style={{ backgroundColor: "#f0fdf4", color: "#166534", padding: "0.75rem", borderRadius: "6px", marginBottom: "1rem", fontSize: "0.875rem" }}>
-            {notice}
-            <div style={{ marginTop: "0.5rem" }}>
-              <NavLink to="/login" style={{ fontWeight: 600, color: "#166534" }}>Proceed to Login →</NavLink>
-            </div>
-          </div>
-        )}
-
-        {errorMsg && (
-          <div style={{ backgroundColor: "#fef2f2", color: "#991b1b", padding: "0.75rem", borderRadius: "6px", marginBottom: "1rem", fontSize: "0.875rem" }}>
-            {errorMsg}
-          </div>
-        )}
-
-        {!notice && (
-          <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-            <div>
-              <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 600, color: "#334155", marginBottom: "0.25rem" }}>Full Name</label>
-              <input
-                type="text"
-                required
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                disabled={pending}
-                style={{ width: "100%", padding: "0.5rem", borderRadius: "4px", border: "1px solid #cbd5e1", fontSize: "0.9rem", boxSizing: "border-box" }}
-              />
-            </div>
-
-            <div>
-              <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 600, color: "#334155", marginBottom: "0.25rem" }}>Email Address</label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                disabled={pending}
-                style={{ width: "100%", padding: "0.5rem", borderRadius: "4px", border: "1px solid #cbd5e1", fontSize: "0.9rem", boxSizing: "border-box" }}
-              />
-            </div>
-
-            <div>
-              <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 600, color: "#334155", marginBottom: "0.25rem" }}>Password (10-128 chars)</label>
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                disabled={pending}
-                style={{ width: "100%", padding: "0.5rem", borderRadius: "4px", border: "1px solid #cbd5e1", fontSize: "0.9rem", boxSizing: "border-box" }}
-              />
-            </div>
-
-            <div>
-              <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 600, color: "#334155", marginBottom: "0.25rem" }}>Account Role</label>
-              <select
-                value={role}
-                onChange={(e) => setRole(e.target.value as Role)}
-                disabled={pending}
-                style={{ width: "100%", padding: "0.5rem", borderRadius: "4px", border: "1px solid #cbd5e1", fontSize: "0.9rem", boxSizing: "border-box" }}
-              >
-                <option value="driver">Driver (Self-service parking)</option>
-                <option value="business_operator">Business Operator (Loading & commercial)</option>
-              </select>
-            </div>
-
-            {role === "business_operator" && (
+        {isRegister ? (
+          !notice && (
+            <form onSubmit={handleRegisterSubmit} style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
               <div>
-                <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 600, color: "#334155", marginBottom: "0.25rem" }}>Business Name</label>
+                <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, marginBottom: "0.25rem" }}>
+                  Full Name
+                </label>
                 <input
                   type="text"
                   required
-                  value={businessName}
-                  onChange={(e) => setBusinessName(e.target.value)}
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
                   disabled={pending}
-                  placeholder="e.g. Acme Logistics"
-                  style={{ width: "100%", padding: "0.5rem", borderRadius: "4px", border: "1px solid #cbd5e1", fontSize: "0.9rem", boxSizing: "border-box" }}
                 />
               </div>
-            )}
 
-            <button
-              type="submit"
-              disabled={pending}
-              style={{
-                padding: "0.6rem 1rem",
-                borderRadius: "4px",
-                backgroundColor: "#2563eb",
-                color: "#ffffff",
-                border: "none",
-                fontWeight: 600,
-                cursor: pending ? "not-allowed" : "pointer",
-              }}
-            >
-              {pending ? "Registering..." : "Register"}
-            </button>
-          </form>
+              <div>
+                <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, marginBottom: "0.25rem" }}>
+                  Email Address
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  disabled={pending}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, marginBottom: "0.25rem" }}>
+                  Password (10-128 chars)
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  disabled={pending}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, marginBottom: "0.25rem" }}>
+                  Account Role
+                </label>
+                <select
+                  value={role}
+                  onChange={(e) => setRole(e.target.value as Role)}
+                  disabled={pending}
+                >
+                  <option value="municipal_admin">Municipal admin</option>
+                  <option value="business_operator">Business operator</option>
+                </select>
+              </div>
+
+              {role === "business_operator" && (
+                <div>
+                  <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, marginBottom: "0.25rem" }}>
+                    Business Name
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={businessName}
+                    onChange={(e) => setBusinessName(e.target.value)}
+                    disabled={pending}
+                    placeholder="e.g. Acme Logistics"
+                  />
+                </div>
+              )}
+
+              <button type="submit" disabled={pending}>
+                {pending ? "Registering..." : "Register"}
+              </button>
+            </form>
+          )
+        ) : (
+          <>
+            <form onSubmit={handleLoginSubmit} style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+              <div>
+                <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, marginBottom: "0.25rem" }}>
+                  Email Address
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  disabled={pending}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: "block", fontSize: "0.82rem", fontWeight: 600, marginBottom: "0.25rem" }}>
+                  Password
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  disabled={pending}
+                />
+              </div>
+
+              <button type="submit" disabled={pending}>
+                {pending ? "Signing in..." : "Sign In"}
+              </button>
+            </form>
+
+            {canShowDemo && (
+              <div style={{ marginTop: "0.75rem", paddingTop: "0.75rem", borderTop: "1px solid rgba(255, 255, 255, 0.15)" }}>
+                <p style={{ margin: "0 0 0.4rem 0", fontSize: "0.78rem", fontWeight: 600 }}>
+                  One-Click Demo Login (Dev/Mock Mode):
+                </p>
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => handleDemoLogin("municipal@parksmart.local")}
+                    style={{ textAlign: "left" }}
+                  >
+                    👤 Municipal Admin
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => handleDemoLogin("field@parksmart.local")}
+                    style={{ textAlign: "left" }}
+                  >
+                    🔧 Field Operator
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => handleDemoLogin("trader@parksmart.local")}
+                    style={{ textAlign: "left" }}
+                  >
+                    🏢 Business Operator
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
         )}
 
-        <div style={{ marginTop: "1.25rem", textAlign: "center", fontSize: "0.85rem", color: "#64748b" }}>
-          Already have an account? <NavLink to="/login" style={{ color: "#2563eb" }}>Sign In</NavLink>
+        <div style={{ marginTop: "0.75rem", textAlign: "center", fontSize: "0.85rem" }}>
+          {isRegister ? (
+            <>
+              Already have an account?{" "}
+              <button
+                type="button"
+                onClick={() => switchMode("login")}
+                style={{ background: "none", border: "none", padding: 0, color: "inherit", fontWeight: 600, cursor: "pointer", textDecoration: "underline" }}
+              >
+                Sign In
+              </button>
+            </>
+          ) : (
+            <>
+              Don't have an account?{" "}
+              <button
+                type="button"
+                onClick={() => switchMode("register")}
+                style={{ background: "none", border: "none", padding: 0, color: "inherit", fontWeight: 600, cursor: "pointer", textDecoration: "underline" }}
+              >
+                Register
+              </button>
+            </>
+          )}
         </div>
       </div>
-    </div>
+    </LoginShell>
   );
 }
 
@@ -528,7 +542,7 @@ export default function App(): JSX.Element {
     <Routes>
       <Route path="/" element={<RootRoute />} />
       <Route path="/login" element={<LoginPage />} />
-      <Route path="/register" element={<RegisterPage />} />
+      <Route path="/register" element={<Navigate to="/login?mode=register" replace />} />
 
       {/* Role-Protected Layout */}
       <Route element={<Layout />}>
@@ -595,7 +609,7 @@ export default function App(): JSX.Element {
         <Route
           path="/field/devices"
           element={
-            <RequireRole roles={["field_operator", "system_admin"]}>
+            <RequireRole roles={["field_operator", "municipal_admin", "system_admin"]}>
               <DevicesPage />
             </RequireRole>
           }
@@ -603,7 +617,7 @@ export default function App(): JSX.Element {
         <Route
           path="/field/maintenance"
           element={
-            <RequireRole roles={["field_operator", "system_admin"]}>
+            <RequireRole roles={["field_operator", "municipal_admin", "system_admin"]}>
               <MaintenancePage />
             </RequireRole>
           }
